@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- **Documentation and landing page**: simplified `README.md` around purpose, problems solved, core capabilities and usage; added a bilingual GitHub Pages landing page with the verification pipeline, L0–L5 levels, CLI examples, L4 scenario sample, settings and a DSH plugin family section; both READMEs link to the project page.
+
 ## 0.1.1
 
 - **Trusted publishing & CI**: add `.github/workflows/publish.yml` for npm Trusted Publishing over GitHub Actions OIDC (npm 11, Node 24, `npm run verify`, tag/version check, skip already-published versions, `npm publish --provenance --access public`) and `.github/workflows/test.yml` for `npm test` + `pack:check` on Ubuntu/Windows Node 24; document the Trusted Publisher setup and release steps in `README.md` / `README.en.md` and `docs/DETAIL.md`.

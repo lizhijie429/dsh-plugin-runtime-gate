@@ -1,5 +1,7 @@
 # dsh-plugin-runtime-gate
 
+[简体中文](README.md) | [Project page](https://lizhijie429.github.io/dsh-plugin-runtime-gate/)
+
 Runtime verification gate and compatibility matrix for DSH plugins. It installs your plugin into an **isolated temporary DSH profile**, boots the real headless agent loop with a loopback mock LLM, checks hook pass-through, activation, tool round-trips and workspace side effects, then emits **hash-bound receipts** and a **compatibility matrix**. A companion DSH Host plugin adds a graphical settings page for installed third-party plugins.
 
 > **Unofficial**: community tool, not endorsed by DeepSeek, not a security audit and not a sandbox. Verification executes plugin code with your current user permissions inside a temporary `DSH_HOME`. L4 scenarios are author-declared; pure client UI behavior is not covered by the headless gate.
@@ -230,8 +232,8 @@ cd dsh-plugin-runtime-gate
 # 1. Sync version, CHANGELOG and docs; start from a clean working tree
 npm run verify                                     # with a local DSH this also covers L1-L5 integration tests + pack:check
 git add .
-git commit -m "release: v0.1.1"
-git tag v0.1.1                                      # must equal package.json version (without the leading v)
+git commit -m "release: v0.1.2"
+git tag v0.1.2                                      # must equal package.json version (without the leading v)
 git push origin main --tags                         # triggers publish.yml
 ```
 

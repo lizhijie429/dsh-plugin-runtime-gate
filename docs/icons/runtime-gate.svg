@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none" role="img" aria-label="Runtime Gate">
+  <defs>
+    <linearGradient id="rg-play" x1="10.5" y1="7" x2="23.5" y2="27.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7CB7FF"/>
+      <stop offset="1" stop-color="#3E58D6"/>
+    </linearGradient>
+    <linearGradient id="rg-check" x1="23.8" y1="21.6" x2="29.8" y2="29" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#51CFDB"/>
+      <stop offset="1" stop-color="#108792"/>
+    </linearGradient>
+    <mask id="rg-gap" maskUnits="userSpaceOnUse" x="0" y="0" width="36" height="36">
+      <rect width="36" height="36" fill="#FFFFFF"/>
+      <circle cx="25.9" cy="25.4" r="6.2" fill="#000000"/>
+    </mask>
+  </defs>
+  <circle cx="16.2" cy="16.1" r="10.7" fill="url(#rg-play)" mask="url(#rg-gap)"/>
+  <path d="M13.55 11.15C13.55 10.56 14.2 10.2 14.7 10.5L21.95 15.25C22.42 15.54 22.42 16.22 21.95 16.51L14.7 21.26C14.2 21.56 13.55 21.2 13.55 20.61V11.15Z" fill="#FFFFFF"/>
+  <circle cx="25.9" cy="25.4" r="4.85" fill="url(#rg-check)"/>
+  <path d="m23.55 25.45 1.65 1.65 3.05-3.35" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
