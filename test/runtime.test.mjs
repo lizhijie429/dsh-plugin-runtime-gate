@@ -56,6 +56,7 @@ test('runtime: rejects unsupported explicit runtime and accepts version matching
     assert.equal(matched.version, '0.3.0-rc.4')
     writeFakeDsh(pkg, '0.2.2-rc.5')
     await assert.rejects(() => resolveRuntime({ dsh: pkg, cwd: project, env }), error => error.code === 'runtime-unsupported')
+    await assert.rejects(() => resolveRuntime({ dsh: '0.2.2-rc.5', cwd: project, pluginDir: project, env }), error => error.code === 'runtime-unsupported')
     await assert.rejects(() => resolveRuntime({ dsh: '9.9.9', cwd: project, pluginDir: project, env }), error => error.code === 'runtime-unavailable')
   } finally {
     fs.rmSync(root, { recursive: true, force: true })

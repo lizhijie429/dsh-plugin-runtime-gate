@@ -64,6 +64,18 @@ export function apply(ctx, rawConfig) {
     /* plugin-manager is optional */
   }
   try {
+    if (typeof ctx?.on === 'function') {
+      // A volatile config edit from the settings page (for example switching
+      // autoVerify to on-stale) should re-arm scheduling without a remount.
+      ctx.on('loader/volatile-update', () => {
+        try { for (const warning of configNow().warnings) log('config.warning ' + warning) } catch { /* diagnostics only */ }
+        controller.scheduleAutoVerify(1500)
+      })
+    }
+  } catch {
+    /* older loaders may not dispatch the event */
+  }
+  try {
     if (typeof ctx?.effect === 'function') {
       ctx.effect(() => () => controller.dispose(), 'runtime-gate: verification controller')
     }

@@ -26,6 +26,7 @@ function makeReceipt(overrides = {}) {
     ],
     observations: { hookEventsSeen: [], hookCounts: {}, targetEntries: [], probeToolCount: 1, toolResultIsError: false, workspaceChanges: [], mockMainRequests: 2, mockAuxiliaryRequests: 0, scenarios: [] },
     warnings: [],
+    summary: { checkCounts: { pass: 4, fail: 0, inconclusive: 0, skip: 0 }, scenarioCount: 0, configuredScenarios: false },
   }
   return finalizeReceipt({ ...base, ...overrides })
 }
@@ -40,6 +41,13 @@ test('receipt: canonical stringify, digest stability and validation', () => {
   assert.equal(validateReceipt(tampered).ok, false)
   assert.ok(validateReceipt(tampered).errors.some(message => /digest/i.test(message)))
   assert.equal(validateReceipt({ ...receipt, schemaVersion: 2 }).ok, false)
+  const missingSummary = { ...receipt }
+  delete missingSummary.summary
+  assert.equal(validateReceipt(finalizeReceipt(missingSummary)).ok, false)
+  const badDate = finalizeReceipt({ ...receipt, startedAt: 'not-a-date' })
+  assert.ok(validateReceipt(badDate).errors.some(message => message.includes('startedAt')))
+  const badCheck = finalizeReceipt({ ...receipt, checks: [{ id: 'x', level: 'L9', status: 'maybe' }] })
+  assert.equal(validateReceipt(badCheck).ok, false)
   assert.equal(receiptSummary(receipt).checkCounts.pass, 4)
 })
 
@@ -69,6 +77,9 @@ test('matrix: groups by subject, dedupes tuple by latest time and renders markdo
   assert.equal(rc4.verdict, 'pass')
   assert.equal(rc4.receiptDigest, newer.receiptDigest)
   assert.ok(!('tupleKey' in rc4))
+  const tampered = { ...newer, verdict: 'fail' }
+  const filtered = buildMatrix([tampered], { generatedAt: '2026-12-23T00:00:00.000Z' })
+  assert.equal(filtered.subjects.length, 0, 'tampered receipts must not enter the matrix')
   const markdown = matrixToMarkdown(matrix)
   assert.match(markdown, /demo-plugin@1\.0\.0/)
   assert.match(markdown, /pass@L4/)
@@ -91,6 +102,13 @@ test('registry: state dir resolution, upsert replacement, cap and tolerant reads
     assert.equal(registry.receipts[0].receiptDigest, replacement.receiptDigest)
     upsertReceipt(stateDir, makeReceipt({ startedAt: '2026-12-23T10:00:00.000Z', subject: { ...first.subject, name: 'third-plugin' } }), { keepHistory: 2 })
     assert.equal(readRegistry(stateDir).receipts.length, 2)
+    const tamperedRegistry = JSON.parse(fs.readFileSync(registryPath(stateDir), 'utf8'))
+    tamperedRegistry.receipts[0].verdict = 'fail'
+    fs.writeFileSync(registryPath(stateDir), JSON.stringify(tamperedRegistry))
+    const tampered = readRegistry(stateDir)
+    assert.equal(tampered.receipts.length, 1, 'only the untampered receipt survives a digest check')
+    assert.match(tampered.warnings.join(' '), /invalid or tampered/)
+    assert.throws(() => upsertReceipt(stateDir, { ...first, verdict: 'fail' }), /refusing to store an invalid receipt/)
     fs.writeFileSync(registryPath(stateDir), '{broken')
     const broken = readRegistry(stateDir)
     assert.equal(broken.receipts.length, 0)
@@ -129,10 +147,13 @@ test('registry: collectReceiptsFromPaths scans directories, dedupes and ignores 
     fs.writeFileSync(path.join(dir, 'duplicate.json'), JSON.stringify(receipt))
     fs.writeFileSync(path.join(dir, 'other.json'), JSON.stringify({ kind: 'something-else' }))
     fs.writeFileSync(path.join(dir, 'broken.json'), '{nope')
+    const tampered = { ...receipt, verdict: 'fail' }
+    fs.writeFileSync(path.join(dir, 'tampered.json'), JSON.stringify(tampered))
     const collected = collectReceiptsFromPaths([dir])
     assert.equal(collected.receipts.length, 1)
     assert.equal(collected.receipts[0].receiptDigest, receipt.receiptDigest)
-    assert.equal(collected.warnings.length, 0)
+    assert.equal(collected.warnings.length, 1)
+    assert.match(collected.warnings[0], /invalid or tampered/)
     assert.equal(collectReceiptsFromPaths([path.join(dir, 'empty-missing')]).warnings.length, 1)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })

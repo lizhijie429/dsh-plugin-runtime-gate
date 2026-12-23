@@ -268,33 +268,37 @@ dsh-plugin-runtime-gate <command> [options]
 
 ## 10. DSH 设置页（Host 插件）
 
-安装后在 DSH 设置的 `运行时门禁` 分区可见：
+安装后，本插件在 DSH 0.3 中提供两个入口；两者都由客户端在 `ctx.configForms.whileServed(['runtime-gate'], ...)` 内注册，Host 不再提供该配置命名空间时自动注销：
 
-- **概览**：已验证 / 仅启动 / 待重验 / 证据过旧 / 失败 / 环境边界 / 未验证计数；当前 DSH 版本与注册表收据数。
-- **门禁设置**：编辑 `enabled`、`maxAgeDays`、`autoVerify`、`runtimePath`、`keepHistory`；保存前检查页面渲染时的 `base` 与当前配置是否冲突（409 时提示并重载），支持“恢复默认”和“放弃修改”。
+- **设置 → 运行时门禁**：`settings.section`（id `runtime-gate`，order 90）及导航图标 `settings.section.icon`（同 id；16px 单色 outline，`currentColor`）。
+- **插件管理 → 本插件行配置**：`plugins.row.config`（key `dsh-plugin-runtime-gate#runtime-gate`，locale 命名空间 `settings.runtime-gate`，`view: 'summary'` 返回摘要，页面视图隐藏重复标题）。
+
+`package.json` 的 `dsh.client.inject` 声明 `@deepseek-ai/dsh-client-locale`、`@deepseek-ai/dsh-client-ui-primitives`、`@deepseek-ai/dsh-client-ui-settings` 与 `@deepseek-ai/dsh-client-ui-plugin-manager`；客户端自身 `inject` 为 `['slots', 'locale', 'configForms']`。页面使用 DSH 共享 `Menu` + `IconChevronDownOutlineRegular` 原语渲染下拉框，所有颜色与圆角取自 `--dsw-alias-*` / `--dsw-radius-*` tokens。
+
+- **概览**：已验证 / 仅启动 / 待重验 / 证据过旧 / 失败 / 环境边界 / 未验证计数；当前 DSH 版本与注册表收据数；刷新按钮。状态接口不可用（例如非回环部署）时只降级状态区并给出说明，配置表单仍可使用。
+- **门禁设置**：编辑 `enabled`、`maxAgeDays`、`autoVerify`、`runtimePath`、`keepHistory`。表单读取 `ctx.configForms.get('runtime-gate')` 的 `getSnapshot()`（`loading` / `ready` / `error`）、`writable`、`revision` 并订阅 `subscribe`；保存通过 `form.mutate(ops, revision)` 原子提交变化字段的 `{op:'set', path:[key], value}`；“恢复默认”提交全部 5 个字段的 `{op:'unset', path:[key]}`；“放弃修改”重新采用最新快照。保存冲突（`mutate` 返回 false）时表单已刷新但保留草稿，提示确认后再次保存；只读、加载中、配置不可用（可重试）分别显示。
 - **已安装第三方插件**：只列出当前 profile 的第三方插件（排除 `@deepseek-ai/*` 与本插件自身）；每行显示版本、类型、状态徽标、原因、最近证据（DSH 版本/平台/等级/时间/短哈希/运行器版本）与收据数。
-- **重新验证**：点击后先确认，再调用本插件 CLI 在临时 `DSH_HOME` 中验证；同一时间只允许一个任务，页面轮询状态；可请求取消。按钮只会把已发现的已安装包名传给后端，前端不能传任意路径。
+- **重新验证**：点击后先确认，再调用本插件 CLI 在临时 `DSH_HOME` 中验证；同一时间只允许一个任务，页面轮询状态；可请求取消（子进程尚未 spawn 时也能取消）。按钮只会把已发现的已安装包名传给后端，前端不能传任意路径。
 - **复制命令**：复制等价的手工 CLI 验证命令（含 `--full --register`）。
+- **交互与视觉**：配置项旁 `ⓘ` 悬停/聚焦显示 fixed 定位并按视口夹取的提示气泡；操作结果以右下角 toast（`--dsw-alias-bg-overlay` 背景）呈现；页脚操作顺序为 保存（primary）→ 放弃修改 → 恢复默认。主图标 `assets/icon.svg` 为 36×36 透明底、浅蓝→深蓝渐变播放圆 + 青色对勾徽章，与同仓插件图标规范一致。
 
-### 10.1 设置接口
+### 10.1 状态/任务接口
 
 - 路径：`/runtime-gate/api`（仅当 `webServer.host` 为回环地址时注册）。
 - 安全边界：`auth: 'required'` 走 DSH Web 自身鉴权；要求 `X-Runtime-Gate: 1` 请求头；有 `Origin` 时必须与 `Host` 同源且协议匹配；响应 `Cache-Control: no-store`。
 - `GET`：返回状态板（`plugins`、`summary`、`config`、`defaults`、`fields`、`runtime`、`running`、`lastRun` 等）。
 - `POST` JSON：
-  - `{ "action": "save-config", "values": {...}, "base": {...} }`
-  - `{ "action": "reset-config" }`
   - `{ "action": "verify", "name": "<已安装包名>" }`
   - `{ "action": "cancel" }`
-- 配置写入使用 `ctx.fiber.entry` + `configEditor.edit(...)`；若当前部署没有 `configEditor` 返回 501 并提示直接编辑 `cordis.patch.yml`。
+- **配置写入不经过该 HTTP API**：浏览器端只通过 DSH `ctx.configForms.mutate(...)` 写入 volatile `Config`；Host 不持有 `configEditor`，也不再接受 `save-config` / `reset-config`（未知 action 返回 400）。这样配置的校验、revision/CAS 与恢复继承默认值均由 DSH 统一负责，不存在第二套设置存储或写接口。
 
 ### 10.2 `autoVerify: on-stale` 语义
 
-默认 `off`。设为 `on-stale` 后，在 Host 挂载后延迟约 2.5 秒、以及 `plugin-manager/changed` 事件后延迟约 1.5 秒检查一次：只挑选**已有收据（`receiptCount > 0`）且状态为 `stale`** 的已安装插件，并且同一时间最多运行一个验证任务；重验后会刷新收据状态。它不会自动验证从未验证过的插件，也不会自动重试 `failed`/`inconclusive` 的插件。
+默认 `off`。设为 `on-stale` 后，在 Host 挂载后延迟约 2.5 秒、`plugin-manager/changed` 事件后约 1.5 秒、以及 `loader/volatile-update`（设置页保存后）延迟约 1.5 秒检查一次：只挑选**已有收据（`receiptCount > 0`）且状态为 `stale`** 的已安装插件，并且同一时间最多运行一个验证任务；重验后会刷新收据状态。同一 stale 元组（包名、插件版本、状态、收据摘要、当前 DSH 版本、平台、架构）在一次 Host 生命周期内最多自动重验一次，避免注册表写入失败或运行器差异导致无限重验。它不会自动验证从未验证过的插件，也不会自动重试 `failed`/`inconclusive` 的插件。
 
 ### 10.3 只读工具（可选）
 
-Host 插件在 `tools` 服务可用时注册只读工具 `runtime_gate`：`action: "status"` 返回摘要计数，`action: "list"` 返回逐插件状态。它不触发验证、不执行插件代码。
+Host 插件在 `tools` 服务可用时注册只读工具 `runtime_gate`：`action: "status"` 返回摘要计数，`action: "list"` 返回逐插件状态；其它 action 返回 `ok: false`。它不触发验证、不执行插件代码。
 
 ## 11. 安全、隐私与隔离
 

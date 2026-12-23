@@ -29,7 +29,7 @@ test('manifest: package identity, exports, files whitelist and DSH bundle/client
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
   assert.equal(manifest.dsh.client.platform, 'web')
   assert.equal(manifest.dsh.client.immediately, true)
-  assert.deepEqual(manifest.dsh.client.inject, ['@deepseek-ai/dsh-client-locale', '@deepseek-ai/dsh-client-ui-primitives', '@deepseek-ai/dsh-client-ui-settings'])
+  assert.deepEqual(manifest.dsh.client.inject, ['@deepseek-ai/dsh-client-locale', '@deepseek-ai/dsh-client-ui-primitives', '@deepseek-ai/dsh-client-ui-settings', '@deepseek-ai/dsh-client-ui-plugin-manager'])
   assert.ok(manifest.sideEffects.includes('./lib/client.js'))
   assert.ok(manifest.scripts.test.includes('node --test'))
   assert.ok(manifest.scripts.verify.includes('pack:check'))
@@ -83,3 +83,19 @@ test('manifest: documented entry points and schemas exist', () => {
   }
 })
 
+
+test('manifest: full-colour icon and monochrome navigation glyph follow the DSH plugin family', () => {
+  const icon = fs.readFileSync(path.join(ROOT, manifest.icon), 'utf8')
+  assert.ok(Buffer.byteLength(icon) <= 1280, 'icon should stay compact like the sibling plugins')
+  assert.ok(icon.includes('width="36"') && icon.includes('height="36"') && icon.includes('viewBox="0 0 36 36"'))
+  assert.ok(icon.includes('role="img"') && icon.includes('aria-label="Runtime Gate"'))
+  assert.ok(icon.includes('linearGradient') && icon.includes('#7CB7FF') && icon.includes('#3E58D6'))
+  assert.ok(icon.includes('#51CFDB') && icon.includes('#108792'), 'teal accent badge uses the family accent gradient')
+  assert.ok(icon.includes('<mask') && icon.includes('stroke="#FFFFFF"'))
+  assert.equal(icon.includes('width="64"'), false, 'old 64px tile icon must not remain')
+  assert.equal(/<rect[^>]*rx=/.test(icon), false, 'main icon has no rounded tile backdrop')
+  const client = fs.readFileSync(path.join(ROOT, 'lib/client.js'), 'utf8')
+  assert.ok(client.includes("const inject = ['slots', 'locale', 'configForms']"))
+  assert.ok(client.includes('const SECTION_ICON = \'<svg') && client.includes('viewBox="0 0 16 16"'))
+  assert.ok(client.includes('stroke="currentColor"') && client.includes('vector-effect="non-scaling-stroke"'))
+})

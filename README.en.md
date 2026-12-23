@@ -147,26 +147,31 @@ UI/status classification: `verified-scenarios`, `verified-loop`, `boot-only`, `s
 
 ## DSH Host settings page
 
-The bundle inserts row `runtime-gate` (`dsh-plugin-runtime-gate`). The web client registers `settings.section` (id `runtime-gate`, order 90) and `settings.section.icon`, localized in `zh`/`en` under `settings.runtime-gate`.
+The bundle inserts row `runtime-gate` (`dsh-plugin-runtime-gate`). The browser client registers both DSH 0.3 surfaces inside `ctx.configForms.whileServed(['runtime-gate'], ...)`, so they disappear automatically when the Host stops serving the namespace:
 
-- Overview counts, current DSH version and registry receipt count.
-- Settings editor for `enabled`, `maxAgeDays`, `autoVerify`, `runtimePath`, `keepHistory` with save/reset/discard, conflict detection and validation.
-- Installed third-party plugin rows with status badge, staleness reasons, latest evidence summary and receipt count.
-- Re-verify runs the same CLI against the discovered installed package dir in a temporary DSH_HOME; one job at a time, status polling, cancel request. Package names are validated and must already be in the discovered list.
+- **Settings → Runtime Gate**: `settings.section` (id `runtime-gate`, order 90) and its monochrome 16px outline `settings.section.icon` (same id, `currentColor`).
+- **Plugins → this plugin row → Configure**: `plugins.row.config` (key `dsh-plugin-runtime-gate#runtime-gate`, locale namespace `settings.runtime-gate`).
+
+`dsh.client.inject` declares locale, ui-primitives, ui-settings and ui-plugin-manager; the client `inject` is `['slots', 'locale', 'configForms']`. Select controls use the shared DSH `Menu` + `IconChevronDownOutlineRegular` primitives, and all colours/radii come from `--dsw-alias-*` / `--dsw-radius-*` tokens.
+
+- Overview counts, current DSH version, registry receipt count and refresh.
+- Settings form for `enabled`, `maxAgeDays`, `autoVerify`, `runtimePath`, `keepHistory`. It reads the `configForms` snapshot (`loading` / `ready` / `error`, `value`, `writable`, `revision`) and subscribes to changes; Save submits atomic `{op:'set', path:[key], value}` operations for changed fields through `form.mutate(ops, revision)`; Restore defaults submits `{op:'unset', path:[key]}` for all five fields; Discard re-adopts the latest snapshot. Revision conflicts keep the dirty draft and ask for confirmation; read-only, loading and unavailable (with retry) states are separate.
+- Installed third-party plugin table with status badge, staleness reasons, latest evidence summary and receipt count.
+- Re-verify runs the same CLI against the discovered installed package dir in a temporary DSH_HOME; one job at a time, status polling, cancel request (including before the child process handle arrives). Package names are validated and must already be in the discovered list.
 - Copy command action for running the equivalent CLI verification manually.
-- Optional read-only `runtime_gate` tool (`status`/`list`) when the tools service is available.
+- Optional read-only `runtime_gate` tool (`status`/`list`) when the tools service is available; unknown actions return `ok: false`.
+- Fixed viewport-clamped hint bubbles, bottom-right overlay toast, token-only cards, and footer action order Save → Discard → Restore defaults.
 
-### Protected settings API
+### Status/job API
 
 `/runtime-gate/api` is registered only when `webServer.host` is loopback, with `auth: 'required'`, custom `X-Runtime-Gate: 1` header, same-origin check for `Origin`, and `Cache-Control: no-store`.
 
 - `GET`: status board (`plugins`, `summary`, `config`, `defaults`, `fields`, `runtime`, `running`, `lastRun`).
-- `POST { action: 'save-config', values, base }`: conflict-checked update via `ctx.fiber.entry` + `configEditor.edit` (501 when no editor).
-- `POST { action: 'reset-config' }`: restore inherited/default config.
 - `POST { action: 'verify', name }`: start one explicit verification job (409 when busy, 404 when not installed).
 - `POST { action: 'cancel' }`: request cancellation of the running job.
+- Configuration writes intentionally do **not** use this API: the browser writes only through `ctx.configForms`, and the Host has no `configEditor` and rejects the removed `save-config` / `reset-config` actions with 400.
 
-`autoVerify: 'on-stale'` schedules a check after mount and after `plugin-manager/changed`; it only picks installed plugins with an existing receipt whose status is `stale`, at most one job at a time. It never runs unknown or never-verified plugins.
+`autoVerify: 'on-stale'` schedules a check after mount, after `plugin-manager/changed`, and after `loader/volatile-update` (settings saved); it only picks installed plugins with an existing receipt whose status is `stale`, at most one job at a time, and attempts each stale tuple at most once per Host lifecycle. It never runs unknown or never-verified plugins.
 
 ## Security and privacy
 

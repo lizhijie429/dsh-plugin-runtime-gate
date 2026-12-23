@@ -9,7 +9,7 @@
 1. **CLI**（`bin/dsh-plugin-runtime-gate.mjs` → `lib/cli.mjs`）：独立 Node 程序，负责打包、临时 profile 安装、Mock LLM、断言、收据/矩阵/注册表。
 2. **DSH Host 插件**（`index.mjs`，bundle row `runtime-gate`）：挂载设置页 API 与只读工具，把显式验证请求转成后台 CLI 子进程；不直接导入 DSH 官方内部包，不修改用户 profile。
 
-客户端（`lib/client.js`）是 DSH Web 模块加载器格式的浏览器脚本，只通过受保护的 `/runtime-gate/api` 与 Host 通信。
+客户端（`lib/client.js`）是 DSH Web 模块加载器格式的浏览器脚本：配置读写通过 DSH 共享的 `ctx.configForms`，状态板与显式验证/取消通过受保护的 `/runtime-gate/api` 与 Host 通信。
 
 ## 2. 模块表
 
@@ -33,10 +33,10 @@
 | `lib/report.mjs` | 单收据 Markdown 摘要 |
 | `lib/matrix.mjs` | 矩阵/收据文件输出与目录命名 |
 | `lib/host-status.mjs` | 已安装第三方插件发现、DSH 版本读取、状态板与计数 |
-| `lib/settings-api.mjs` | 设置 API、回环/鉴权/同源/头校验、验证任务控制器与 `autoVerify` |
+| `lib/settings-api.mjs` | 状态/任务 API、回环/鉴权/同源/头校验、验证任务控制器与 `autoVerify` |
 | `lib/tool.mjs` | 可选只读 `runtime_gate` 工具 |
 | `lib/cli.mjs` | 参数解析、verify/matrix/runtime 命令、输出与退出码 |
-| `lib/client.js` | 设置页 React 模块（无外部 UI 依赖，使用 DSH CSS tokens） |
+| `lib/client.js` | 设置页 React 模块（使用 DSH 共享 `Menu` / `IconChevronDownOutlineRegular` 原语与 CSS tokens，配置走 `ctx.configForms`） |
 | `index.mjs` | DSH Host 入口，导出 `name`/`Config`/`inject`/`apply` |
 
 ## 3. 验证管线（`verifyPlugin`）
@@ -87,7 +87,7 @@
 ## 7. 收据与哈希
 
 - `stableStringify` 递归按键排序、忽略 `undefined` 对象值；`computeReceiptDigest` 删除 `receiptDigest` 后对规范 JSON 做 SHA-256。
-- `validateReceipt` 校验 schemaVersion/kind/必需字段/摘要一致性；`registry` 读取时也过滤形状不符的记录。
+- `validateReceipt` 校验 schemaVersion/kind、runner/subject/runtime、`startedAt` 有效日期、`durationMs`、`declared`、verdict/highestLevel、checks 的 level/status、observations/warnings/summary 与 `receiptDigest` 一致性；`registry` 读取、`matrix --merge` 扫描、`buildMatrix` 与 `upsertReceipt` 均复用该校验，被篡改或摘要不符的收据会被忽略并记 warning（写入时直接拒绝）。
 - `classifyReceipt` 先判版本/平台/架构失配（`stale`），再判 `failed`/`inconclusive`，再判超龄（`aged`），最后根据是否含通过的 L4 检查与 `highestLevel` 给出 `verified-scenarios`/`verified-loop`/`boot-only`/`unverified`。
 - `buildMatrix` 以 `name|version|filesSha256` 聚合 subject；tuple key 为 `dshVersion|platform|arch|runnerVersion`，同一 tuple 保留 `startedAt` 较新的 cell；输出前移除内部 `tupleKey`。
 
@@ -99,7 +99,8 @@
 
 - `configNow()` 每次读取 `currentConfigValue(rawConfig)` 并 `normalizeConfig`，因此保存后无需重挂载即可生效。
 - 创建 `createVerifyController`，注册 `registerSettingsWeb` 与只读工具 `registerRuntimeGateTool`。
-- 监听 `plugin-manager/changed` 以触发 `scheduleAutoVerify(1500)`；用 `ctx.effect` 注册 controller dispose；若 `autoVerify === 'on-stale'` 启动延迟 2.5 秒的检查。
+- 监听 `plugin-manager/changed` 与 `loader/volatile-update`（设置页保存后）以触发 `scheduleAutoVerify(1500)`，并在 volatile 更新后重新记录配置警告；用 `ctx.effect` 注册 controller dispose；若 `autoVerify === 'on-stale'` 启动延迟 2.5 秒的检查。
+- 自动重验用 `autoAttempts` 记录 stale 元组（包名、插件版本、状态、收据摘要、当前 DSH 版本、平台、架构），同一元组在一次 Host 生命周期内最多自动尝试一次，防止重验后收据仍未写入时循环执行。
 
 ### 8.2 已安装插件发现（`discoverInstalledPlugins`）
 
@@ -111,8 +112,8 @@
 
 - Node 启动命令：普通 Node 下为 `process.execPath`；Electron 下为 `process.execPath` + `ELECTRON_RUN_AS_NODE=1`，使 CLI 能读取 `app.asar` 内的 `installAnchor` 并解析桌面运行时。
 - 环境使用 `buildCleanEnv(process.env)`，不把浏览器的任何输入放进环境。
-- 单任务：`running` 非空时返回 409；`runProcess` 的 `onChild` 暴露子进程句柄供 `cancel` 调用 `killTree`。
-- 任务完成后解析 stdout 中 CLI 输出的收据，记录 `lastRun`（verdict、highestLevel、reportDir、message），并安排下一次 `on-stale` 检查。
+- 单任务：`running` 非空时返回 409；`runProcess` 的 `onChild` 暴露子进程句柄供 `cancel` 调用 `killTree`。`cancel` 先置 `cancelRequested`，若子进程句柄尚未到达，`onChild` 到达时立即终止，避免取消竞态。
+- 任务完成后用 `validateReceipt` 解析并校验 stdout 中 CLI 输出的收据（失败 verdict 的退出码非零时仍解析），记录 `lastRun`（verdict、highestLevel、reportDir、message、`cancelled`），并安排下一次 `on-stale` 检查。
 
 ### 8.4 API 安全
 
@@ -121,17 +122,19 @@
 1. `admissionRejection`：有 `peer.principal.kind` 放行；否则调用 `connection.admit(Request)`，返回 401/403。
 2. `sameOrigin`：有 `Origin` 时要求 `host` 与请求 `Host` 相同且协议与 `webServer.protocol`（默认 `http:`）一致。
 3. 要求请求头 `X-Runtime-Gate: 1`。
-4. 仅 GET/POST；POST body 上限 256 KiB，必须为 JSON 对象；未知 action 400。
+4. 仅 GET/POST；GET 返回状态板；POST 只接受 `verify` 与 `cancel`，body 上限 256 KiB，必须为 JSON 对象；未知 action（包括已移除的 `save-config` / `reset-config`）400。配置写入完全由 DSH `configForms` 负责，Host 不持有 `configEditor`。
 5. 所有响应 `Cache-Control: no-store`；错误只返回脱敏后的短消息。
 
 ### 8.5 客户端模块
 
-`lib/client.js` 调用 `window.__ModuleLoader__.load({ id: 'dsh-plugin-runtime-gate', factory(require) { ... } })`，只 `require('react')`，用 `React.createElement` 构建界面。`apply(ctx)`：
+`lib/client.js` 调用 `window.__ModuleLoader__.load({ id: 'dsh-plugin-runtime-gate', factory(require) { ... } })`，`require('react')` 与 `require('@deepseek-ai/dsh-client-ui-primitives/client')`（`Menu`、`IconChevronDownOutlineRegular`），用 `React.createElement` 构建界面。`inject = ['slots', 'locale', 'configForms']`；`apply(ctx)`：
 
 - `ctx.locale.register('settings.runtime-gate', { zh, en })`；
-- 注册 `settings.section.icon`（id `runtime-gate`）与 `settings.section`（id `runtime-gate`，order 90，label `t('label')`）；
-- 页面状态：`data`、`draft`、`error`、`busy`、`toast`；首次加载种子化草稿；`running` 存在时每 1.5 秒静默轮询；保存/重置/验证/取消/复制命令；保存冲突 409 时重载并提示；客户端校验整数范围与长度。
-- 纯 helper 挂在 `exports.__settings` 供 Node 测试直接加载验证。
+- 在 `ctx.configForms.whileServed(['runtime-gate'], ...)` 内取 `ctx.configForms.get('runtime-gate')`，注册 `settings.section`（id `runtime-gate`，order 90，label `t('label')`）、`settings.section.icon`（同 id，16px 单色 outline）与 `plugins.row.config`（key `dsh-plugin-runtime-gate#runtime-gate`，locale NS，order 40），返回清理函数；缺少 `configForms` 时只注册字典；
+- 配置状态：订阅 `form.getSnapshot()` 的 `status/value/writable/revision`；`edit` 草稿通过 `adoptDraft` 在快照刷新时保留未保存修改；保存只提交变化字段的 `{op:'set', path:[key], value}`，恢复默认提交 5 个 `{op:'unset', path:[key]}`，均带 snapshot revision；`mutate` 返回 false 视为冲突并保留草稿；
+- 状态板状态：`board`、`boardError`、`boardBusy`、`actionBusy`、`toast`；`running` 存在时每 1.5 秒静默轮询；`verify`/`cancel`/复制命令；API 不可用只降级状态区，不影响配置表单；
+- 页面视觉：1080px 最大宽度、hero + 即时生效 badge、token-only 卡片/表格/按钮、fixed 视口夹取提示气泡、右下角 overlay toast；
+- 纯 helper 与 `CSS`/`SECTION_ICON` 挂在 `exports.__settings` 供 Node 测试直接加载验证。
 
 ## 9. 测试策略
 
@@ -152,5 +155,5 @@
 - **不实现构建许可自动授予**：pnpm 构建脚本被阻止时只识别为 `build-script-blocked`，避免在验证中自动放宽供应链安全策略。
 - **纯客户端插件不判 pass**：headless 无法覆盖 UI；宁可 inconclusive 也不虚报通过。
 - **`--full` 无场景时最高 L5**：L4 为可选的作者声明层；未配置场景时 `L4.scenarios` 为 skip，L5 仍可在 L3 通过后达成，矩阵以 `pass@L5` 呈现并在 checks 中明确 L4 被跳过。
-- **Host 设置页的真实桌面交互**：客户端注册约定复用现有同仓插件的 slots/locale 模式，API/控制器由单元测试覆盖；在 Electron-as-Node 下已实测从控制器的 `startVerify` → CLI（`--installed` + asar `installAnchor` 解析桌面运行时）→ 临时 profile 中 L4 通过、收据写入 `reports/`/注册表，但真实 DSH Desktop Web GUI 的浏览器点击级端到端测试仍需在安装发布前人工或后续自动化补做。
+- **Host 设置页的真实桌面交互**：客户端已按同仓插件现行规范迁移到 `ctx.configForms` + `plugins.row.config` + `settings.section.icon`，客户端注册、草稿/ops/冲突、Menu 与页面状态由单元测试覆盖；在 Electron-as-Node 下已实测从控制器的 `startVerify` → CLI（`--installed` + asar `installAnchor` 解析桌面运行时）→ 临时 profile 中 L4 通过、收据写入 `reports/`/注册表，但真实 DSH Desktop Web GUI 的浏览器点击级端到端测试仍需在安装发布前人工或后续自动化补做。
 
