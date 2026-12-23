@@ -21,7 +21,7 @@ const REQUIRED_PACKED = [
   'schema/receipt.v1.schema.json', 'schema/matrix.v1.schema.json', 'schema/scenario.v1.schema.json',
   'examples/dsh-plugin-runtime-gate.config.json', 'examples/README.md',
 ]
-const FORBIDDEN_PREFIXES = ['test/', 'scripts/', 'docs/', 'tmp/', 'node_modules/', '.git/']
+const FORBIDDEN_PREFIXES = ['test/', 'scripts/', 'docs/', '.github/', 'tmp/', 'node_modules/', '.git/']
 const TEXT_EXTENSIONS = new Set(['.js', '.mjs', '.json', '.md', '.yml', '.yaml', '.svg', '.txt'])
 
 function fail(message) { throw new Error(message) }

@@ -352,11 +352,49 @@ npm run pack:check    # 实际 npm pack 并检查发布白名单/必需文件/�
 npm run verify        # test + pack:check
 ```
 
-集成测试使用 `test/fixtures/` 下的正例 `hello`、`--installed` 直装目录模式与反例 `bad-hook`、`bad-file`、`crash`、`incompatible`；每个用例使用 `os.tmpdir()` 下的独立临时目录，并在运行前后对比伪用户 `DSH_HOME` 与临时目录，确认不污染用户 profile 且清理干净。测试需要本机存在 DSH `^0.3.0-rc.4`（npm 安装或 DeepSeek Harness Desktop），否则自动跳过。
+集成测试使用 `test/fixtures/` 下的正例 `hello`、`--installed` 直装目录模式与反例 `bad-hook`、`bad-file`、`crash`、`incompatible`；每个用例使用 `os.tmpdir()` 下的独立沙箱与沙箱内专属临时父目录，确认不污染伪用户 `DSH_HOME` 且自己的临时验证目录已清空。测试需要本机存在 DSH `^0.3.0-rc.4`（npm 安装或 DeepSeek Harness Desktop），否则自动跳过。
 
 更详细的架构与实现说明见 [`docs/DETAIL.md`](docs/DETAIL.md)。
 
-## 15. 许可
+## 15. 发布与 CI（维护者）
+
+本仓库通过 GitHub Actions 与 npm Trusted Publishing（OIDC）发布，不需要在仓库或 Secrets 中保存 npm token。
+
+### 15.1 npm Trusted Publisher 配置
+
+在 npmjs.com 打开本包页面 → **Settings → Trusted Publisher → GitHub Actions**：
+
+| 字段 | 值 |
+|---|---|
+| Repository | `lizhijie429/dsh-plugin-runtime-gate` |
+| Workflow filename | `publish.yml` |
+| Permissions | 至少启用 `npm publish`（npm 页面同时列出的 `npm stage publish`、`npm dist-tag` 可按需保留；当前工作流只执行 `npm publish`） |
+
+仓库内的 `.github/workflows/publish.yml` 与上述配置一一对应：它以 `permissions: id-token: write` 获取 OIDC 令牌，在 Node 24 + npm 11 上先执行 `npm run verify`（单元测试、无 DSH 时自动 skip 的真实集成测试，以及 `pack:check`），校验 tag 与 `package.json` 版本一致后，用 `npm publish --provenance --access public` 发布；已在 npm 上存在的版本会被跳过而不是重复发布。
+
+新添加的 Trusted Publisher 在 npm 上显示为 **Pending validation**，需要在 npm 页面给出的截止时间前成功发布一次以完成验证；否则配置会失效，需要重新添加。若改用访问令牌，可在仓库 Secrets 中保存 `NPM_TOKEN`，并在 `Publish to npm` 步骤增加 `NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}`。不要提交 `.npmrc` 或任何 token。
+
+### 15.2 发布步骤
+
+```powershell
+cd dsh-plugin-runtime-gate
+# 1. 同步版本号、CHANGELOG 与文档，确认工作区干净
+npm run verify                                     # 本地有真实 DSH 时同时覆盖 L1–L5 集成测试与 pack:check
+git add .
+git commit -m "release: v0.1.1"
+git tag v0.1.1                                      # tag 必须等于 package.json version（去掉前缀 v）
+git push origin main --tags                         # 推送 tag 触发 publish.yml
+```
+
+- 推送 `v*` tag 触发 `.github/workflows/publish.yml`；也可在 GitHub Actions 页面手动 `workflow_dispatch`（手动运行不校验 tag，直接发布当前 `package.json` 版本）。
+- 发布前建议在装有 DSH `^0.3.0-rc.4` 的本机执行 `npm run verify`：GitHub 托管 runner 没有 DSH 运行时，真实 DSH 集成用例会自动 skip，CI 主要覆盖单元测试与 `pack:check`。
+- `prepublishOnly` 是 `npm run verify`，本地执行 `npm publish`（需要 npm 登录/OTP）同样先过测试与打包检查。
+
+### 15.3 CI
+
+`.github/workflows/test.yml` 在 push、PR 与手动触发时，于 `ubuntu-latest` / `windows-latest` 的 Node.js 24 上运行 `npm test` 与 `npm run pack:check`。仓库零运行时依赖且 `vendor/` 已提交，因此没有 `npm ci` 步骤。`pack:check` 会验证发布白名单、必需文件与文本文件无 BOM，并拒绝 `.github/`、`test/`、`scripts/`、`docs/`、`tmp/` 等非发布内容进入 tarball。
+
+## 16. 许可
 
 MIT。`vendor/` 下为上游 MIT 许可的 vendored 副本，详见 `vendor/README.md` 与各 `LICENSE`。
 

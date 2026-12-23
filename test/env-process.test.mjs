@@ -33,10 +33,13 @@ test('env: allowlist keeps system/PATH, strips secrets and CI-injected variables
 })
 
 test('env: prependPath avoids duplicates and envGet is case-insensitive', () => {
-  const env = { Path: 'C:\\Windows' }
-  prependPath(env, ['D:\\tools', 'D:\\tools', 'C:\\Windows'])
-  assert.equal(env.Path.split(';')[0], 'D:\\tools')
-  assert.equal(env.Path.split(';').filter(part => part === 'D:\\tools').length, 1)
+  const delimiter = process.platform === 'win32' ? ';' : ':'
+  const root = process.platform === 'win32' ? 'C:\\Windows' : '/usr'
+  const tools = process.platform === 'win32' ? 'D:\\tools' : '/opt/tools'
+  const env = { Path: root }
+  prependPath(env, [tools, tools, root])
+  assert.equal(env.Path.split(delimiter)[0], tools)
+  assert.equal(env.Path.split(delimiter).filter(part => part === tools).length, 1)
   assert.equal(envGet({ Path: 'x' }, 'PATH'), 'x')
 })
 

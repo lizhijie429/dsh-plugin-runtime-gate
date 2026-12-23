@@ -1,8 +1,13 @@
 # Changelog
 
+## 0.1.1
+
+- **Trusted publishing & CI**: add `.github/workflows/publish.yml` for npm Trusted Publishing over GitHub Actions OIDC (npm 11, Node 24, `npm run verify`, tag/version check, skip already-published versions, `npm publish --provenance --access public`) and `.github/workflows/test.yml` for `npm test` + `pack:check` on Ubuntu/Windows Node 24; document the Trusted Publisher setup and release steps in `README.md` / `README.en.md` and `docs/DETAIL.md`.
+- **Packaging & tests**: `pack:check` rejects `.github/` in the npm tarball; manifest tests assert the workflow release contract; the `prependPath` unit test is platform-aware so Ubuntu CI passes.
+
 ## 0.1.0
 
-Initial release (local implementation; not yet published to npm).
+Initial release.
 
 - **CLI** (`dsh-plugin-runtime-gate`): `verify`, `matrix`, `runtime`, `help`; exit codes 0 pass / 1 fail / 2 setup or usage / 3 inconclusive.
 - **Runtime locator**: auto-detects npm `@deepseek-ai/dsh` packages, DeepSeek Harness Desktop executables and `dsh`/`dsh.cmd` shims; filters to `^0.3.0-rc.4`; supports Electron-as-Node invocation and `app.asar` anchors.

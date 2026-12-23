@@ -203,7 +203,45 @@ npm run pack:check  # real npm pack and tarball/content checks
 npm run verify      # both
 ```
 
-Integration tests use fixtures under `test/fixtures/` (`hello`, `--installed` direct-pack mode, `bad-hook`, `bad-file`, `crash`, `incompatible`) and isolated temp homes; they assert the fake user `DSH_HOME` is unchanged and temp dirs are removed. See `docs/DETAIL.md` for architecture.
+Integration tests use fixtures under `test/fixtures/` (`hello`, `--installed` direct-pack mode, `bad-hook`, `bad-file`, `crash`, `incompatible`) with an isolated sandbox and a per-test temp parent; they assert the fake user `DSH_HOME` is unchanged and each verification temp dir is removed. See `docs/DETAIL.md` for architecture.
+
+## Release and CI (maintainers)
+
+This repository publishes with GitHub Actions and npm Trusted Publishing (OIDC); no npm token is stored in the repository or in Secrets.
+
+### npm Trusted Publisher
+
+On npmjs.com open the package → **Settings → Trusted Publisher → GitHub Actions**:
+
+| Field | Value |
+|---|---|
+| Repository | `lizhijie429/dsh-plugin-runtime-gate` |
+| Workflow filename | `publish.yml` |
+| Permissions | at least `npm publish` (npm may also list `npm stage publish` and `npm dist-tag`; the workflow only runs `npm publish`) |
+
+`.github/workflows/publish.yml` matches that configuration: it requests the OIDC token with `permissions: id-token: write`, runs `npm run verify` on Node 24 + npm 11 (unit tests, real-DSH integration tests that auto-skip without a DSH runtime, and `pack:check`), checks that a `v*` tag equals `package.json` version, and publishes with `npm publish --provenance --access public`. A version already present on npm is skipped instead of re-published.
+
+A newly added Trusted Publisher starts as **Pending validation** on npm. Publish successfully once before the deadline shown on npmjs.com to validate it; otherwise the configuration expires and must be added again. As a token fallback, store a granular token in the `NPM_TOKEN` repository secret and add `NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}` to the `Publish to npm` step. Never commit `.npmrc` or a token.
+
+### Release steps
+
+```powershell
+cd dsh-plugin-runtime-gate
+# 1. Sync version, CHANGELOG and docs; start from a clean working tree
+npm run verify                                     # with a local DSH this also covers L1-L5 integration tests + pack:check
+git add .
+git commit -m "release: v0.1.1"
+git tag v0.1.1                                      # must equal package.json version (without the leading v)
+git push origin main --tags                         # triggers publish.yml
+```
+
+- Pushing a `v*` tag triggers `.github/workflows/publish.yml`; the workflow can also be started manually with `workflow_dispatch` (manual runs publish the current `package.json` version without a tag check).
+- Run `npm run verify` on a machine with DSH `^0.3.0-rc.4` before tagging: GitHub-hosted runners have no DSH runtime, so the real-DSH integration tests auto-skip there and CI covers unit tests plus `pack:check`.
+- `prepublishOnly` is `npm run verify`, so a local `npm publish` (npm login/OTP required) runs the same tests and packed-file checks first.
+
+### CI
+
+`.github/workflows/test.yml` runs `npm test` and `npm run pack:check` on Node.js 24 on `ubuntu-latest` and `windows-latest` for pushes, pull requests and manual runs. The package has zero runtime npm dependencies and vendors its required copies under `vendor/`, so there is no install step. `pack:check` verifies the publish whitelist, required files and BOM-free text, and rejects `.github/`, `test/`, `scripts/`, `docs/`, `tmp/` and other non-release content from the tarball.
 
 ## License
 

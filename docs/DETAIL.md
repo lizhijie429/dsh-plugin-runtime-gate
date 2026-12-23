@@ -1,6 +1,6 @@
 # dsh-plugin-runtime-gate — 实现细节
 
-本文描述 `0.1.0` 的架构、验证管线、隔离边界与测试策略。面向使用者的说明见根目录 `README.md` / `README.en.md`。
+本文描述 `0.1.1` 的架构、验证管线、隔离边界与测试策略。面向使用者的说明见根目录 `README.md` / `README.en.md`。
 
 ## 1. 总览
 
@@ -146,7 +146,8 @@
   - `bad-file`：激活时在工作区写文件 → `unexpected-workspace-change`，最高 L2。
   - `crash`：`apply` 抛错 → Loader `state === 3` → `entry-inactive`，最高 L1。
   - `incompatible`：`engines.dsh: 0.2.2-rc.5` → 官方安装器拒绝 → `declared-incompatible`，最高 L0。
-- **打包检查**（`scripts/check-pack.mjs`）：真实 `npm pack` 后解包检查必需文件、禁止目录（`test/`、`scripts/`、`docs/` 等不进入发布物）与文本文件无 BOM。
+- **打包检查**（`scripts/check-pack.mjs`）：真实 `npm pack` 后解包检查必需文件、禁止目录（`test/`、`scripts/`、`docs/`、`.github/`、`tmp/` 等不进入发布物）与文本文件无 BOM。
+- **CI 与发布**（`.github/workflows/test.yml`、`publish.yml`）：CI 在 `ubuntu-latest`/`windows-latest` 的 Node 24 上执行 `npm test` 与 `npm run pack:check`（无 DSH 时真实集成用例自动 skip）；发布工作流用 npm Trusted Publishing（`id-token: write`、npm 11、`npm run verify`、tag/版本校验、已发布跳过、`npm publish --provenance --access public`），详见 README 发布章节。
 
 ## 10. 已知设计取舍
 

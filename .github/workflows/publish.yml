@@ -1,0 +1,71 @@
+name: publish
+
+# Publishing needs authentication, configured once for the package on npmjs.com:
+#   * Trusted Publishing (recommended — no secret, no OTP): package → Settings →
+#     Trusted Publisher → GitHub Actions, repository `lizhijie429/dsh-plugin-runtime-gate`,
+#     workflow `publish.yml`. The OIDC token granted below then authenticates the run.
+#   * or a granular access token with publish rights stored as the NPM_TOKEN
+#     secret; then add `NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}` to the publish step.
+#
+# The tag is authoritative: `package.json` version must equal the tag without its
+# leading `v`, and the release gate (tests + real packed file list) must pass.
+# A version that is already on npm is skipped rather than re-published, so a tag
+# pushed after a local `npm publish` still ends green.
+#
+# The Trusted Publisher entry on npmjs.com starts as "Pending validation": complete one
+# successful publish before the deadline shown there to validate it. Hosted runners do
+# not ship a DSH runtime, so the real-DSH integration tests auto-skip; run `npm run verify`
+# on a machine with a supported DSH before tagging a release.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # Node 24.9+ is the floor DSH itself requires (engines.node); publishing
+          # from the same runtime keeps the release gate representative.
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # npm 11.5.1+ is what trusted publishing (OIDC) needs. The major is pinned
+      # deliberately: npm 12 changed the `pack --dry-run --json` shape, and a
+      # runner that silently jumps majors is a poor place to discover that.
+      - name: Use npm 11
+        run: npm install --global npm@11
+      - name: Release gate (tests + packed file list)
+        run: npm run verify
+      - name: Check the tag matches package.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          node -e "const p = JSON.parse(require('node:fs').readFileSync('package.json', 'utf8')); const tag = process.env.GITHUB_REF_NAME.replace(/^v/, ''); if (tag !== p.version) { console.error('tag ' + tag + ' does not match package.json ' + p.version); process.exit(1) } console.log('tag ' + tag + ' matches package.json')"
+      - name: Check whether this version is already on npm
+        id: published
+        shell: bash
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version is already published; skipping the publish step"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "$name@$version is not published yet"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish to npm
+        if: steps.published.outputs.skip != 'true'
+        run: npm publish --provenance --access public
