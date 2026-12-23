@@ -26,8 +26,8 @@ try {
   skipReason = error instanceof Error ? error.message : String(error)
 }
 
-function tempDirs() {
-  return new Set(fs.readdirSync(os.tmpdir()).filter(name => name.startsWith('dsh-plugin-runtime-gate-')).sort())
+function assertTempParentClean(sandbox) {
+  assert.deepEqual(fs.readdirSync(sandbox.tempParent), [], 'temporary verification directories must be cleaned up')
 }
 
 function makeSandbox() {
@@ -36,7 +36,9 @@ function makeSandbox() {
   fs.mkdirSync(path.join(userHome, 'profiles', 'headless'), { recursive: true })
   fs.writeFileSync(path.join(userHome, 'profiles', 'headless', 'sentinel.txt'), 'user profile must stay untouched\n')
   const env = { ...process.env, DSH_HOME: userHome, FAKE_PARENT_SECRET: 'parent-secret-must-not-leak', GITHUB_TOKEN: 'ghp_abcdefghijklmnop' }
-  return { root, userHome, env, stateDir: path.join(root, 'state'), outDir: path.join(root, 'out') }
+  const tempParent = path.join(root, 'tmp')
+  fs.mkdirSync(tempParent, { recursive: true })
+  return { root, userHome, env, stateDir: path.join(root, 'state'), outDir: path.join(root, 'out'), tempParent }
 }
 
 function memoryIo() {
@@ -48,12 +50,11 @@ test('integration: real DSH verifies a plugin with scenarios and --full via the 
   if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
   const sandbox = makeSandbox()
   const beforeHome = snapshotDirectory(sandbox.userHome)
-  const beforeTemp = tempDirs()
   try {
     const pluginDir = path.join(sandbox.root, '插件 测试 hello')
     fs.cpSync(path.join(FIXTURES, 'hello'), pluginDir, { recursive: true })
     const io = memoryIo()
-    const exitCode = await runCli(['verify', pluginDir, '--dsh', runtime.kind === 'desktop' ? runtime.command : runtime.packageDir, '--full', '--json', '--out', sandbox.outDir, '--register', '--state-dir', sandbox.stateDir, '--timeout', '180'], { cwd: sandbox.root, env: sandbox.env, ...io })
+    const exitCode = await runCli(['verify', pluginDir, '--dsh', runtime.kind === 'desktop' ? runtime.command : runtime.packageDir, '--full', '--json', '--out', sandbox.outDir, '--register', '--state-dir', sandbox.stateDir, '--timeout', '180'], { cwd: sandbox.root, env: sandbox.env, tempParent: sandbox.tempParent, ...io })
     assert.equal(exitCode, 0, 'verify exit code; stdout=' + io.out().slice(0, 300) + ' stderr=' + io.err().slice(-500))
     const receipt = JSON.parse(io.out())
     assert.equal(receipt.kind, 'dsh-plugin-runtime-gate/receipt')
@@ -106,9 +107,7 @@ test('integration: real DSH verifies a plugin with scenarios and --full via the 
     assert.equal(matrix.subjects[0].cells[0].declaredAdmitted, true)
 
     assert.deepEqual(diffSnapshots(beforeHome, snapshotDirectory(sandbox.userHome)), [], 'user DSH_HOME must not be modified')
-    const afterTemp = tempDirs()
-    const leaked = [...afterTemp].filter(name => !beforeTemp.has(name))
-    assert.deepEqual(leaked, [], 'temporary verification directories must be cleaned up')
+    assertTempParentClean(sandbox)
   } finally {
     fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
@@ -120,7 +119,7 @@ test('integration: --installed directly packs an installed directory and still s
   try {
     const installedDir = path.join(sandbox.root, 'installed-copy')
     fs.cpSync(path.join(FIXTURES, 'hello'), installedDir, { recursive: true })
-    const result = await verifyPlugin({ input: installedDir, installed: true, runtime, cwd: ROOT, env: sandbox.env, timeoutMs: 180000 })
+    const result = await verifyPlugin({ input: installedDir, installed: true, runtime, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
     const receipt = result.receipt
     assert.equal(receipt.verdict, 'pass', JSON.stringify(receipt.checks.filter(item => item.status === 'fail')))
     assert.equal(receipt.highestLevel, 'L4')
@@ -129,6 +128,7 @@ test('integration: --installed directly packs an installed directory and still s
     assert.equal(receipt.checks.find(item => item.id === 'L1.install').status, 'pass')
     assert.equal(receipt.checks.find(item => item.id === 'L4.scenario.hello tool greeting.tool-calls').status, 'pass')
     assert.equal(result.artifacts.tempRemoved, true)
+    assertTempParentClean(sandbox)
   } finally {
     fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
@@ -137,7 +137,7 @@ test('integration: swallowed waterfall is reported as hook-chain-broken at L2', 
   if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
   const sandbox = makeSandbox()
   try {
-    const result = await verifyPlugin({ input: path.join(FIXTURES, 'bad-hook'), runtime, cwd: ROOT, env: sandbox.env, timeoutMs: 180000 })
+    const result = await verifyPlugin({ input: path.join(FIXTURES, 'bad-hook'), runtime, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
     const receipt = result.receipt
     assert.equal(receipt.verdict, 'fail')
     assert.equal(receipt.highestLevel, 'L2')
@@ -147,6 +147,7 @@ test('integration: swallowed waterfall is reported as hook-chain-broken at L2', 
     assert.match(check.message, /tools\/pre-execute/)
     assert.equal(receipt.declared.admitted, true)
     assert.equal(result.artifacts.tempRemoved, true)
+    assertTempParentClean(sandbox)
   } finally {
     fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
@@ -156,7 +157,7 @@ test('integration: unexpected workspace side effect is reported as unexpected-wo
   if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
   const sandbox = makeSandbox()
   try {
-    const result = await verifyPlugin({ input: path.join(FIXTURES, 'bad-file'), runtime, cwd: ROOT, env: sandbox.env, timeoutMs: 180000 })
+    const result = await verifyPlugin({ input: path.join(FIXTURES, 'bad-file'), runtime, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
     const receipt = result.receipt
     assert.equal(receipt.verdict, 'fail')
     assert.equal(receipt.highestLevel, 'L2')
@@ -165,6 +166,7 @@ test('integration: unexpected workspace side effect is reported as unexpected-wo
     assert.equal(check.code, 'unexpected-workspace-change')
     assert.match(check.message, /unexpected-from-plugin\.txt/)
     assert.ok(receipt.observations.workspaceChanges.some(change => change.path === 'unexpected-from-plugin.txt'))
+    assertTempParentClean(sandbox)
   } finally {
     fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
@@ -174,7 +176,7 @@ test('integration: an activation crash is reported as entry-inactive and stops a
   if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
   const sandbox = makeSandbox()
   try {
-    const result = await verifyPlugin({ input: path.join(FIXTURES, 'crash'), runtime, cwd: ROOT, env: sandbox.env, timeoutMs: 180000 })
+    const result = await verifyPlugin({ input: path.join(FIXTURES, 'crash'), runtime, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
     const receipt = result.receipt
     assert.equal(receipt.verdict, 'fail')
     assert.equal(receipt.highestLevel, 'L1')
@@ -183,6 +185,7 @@ test('integration: an activation crash is reported as entry-inactive and stops a
     assert.equal(activate.code, 'entry-inactive')
     assert.ok(activate.evidence.entries.some(entry => entry.name === 'dsh-gate-crash' && entry.state === 3))
     assert.equal(receipt.checks.find(item => item.id === 'L3.loop').status, 'skip')
+    assertTempParentClean(sandbox)
   } finally {
     fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
@@ -192,7 +195,7 @@ test('integration: declared incompatible engines.dsh is rejected by the real DSH
   if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
   const sandbox = makeSandbox()
   try {
-    const result = await verifyPlugin({ input: path.join(FIXTURES, 'incompatible'), runtime, cwd: ROOT, env: sandbox.env, timeoutMs: 120000 })
+    const result = await verifyPlugin({ input: path.join(FIXTURES, 'incompatible'), runtime, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 120000 })
     const receipt = result.receipt
     assert.equal(receipt.verdict, 'fail')
     assert.equal(receipt.highestLevel, 'L0')
@@ -202,6 +205,7 @@ test('integration: declared incompatible engines.dsh is rejected by the real DSH
     assert.equal(install.code, 'declared-incompatible')
     assert.match(install.message, /incompatible/)
     assert.ok(receipt.checks.filter(item => item.level === 'L2').every(item => item.status === 'skip'))
+    assertTempParentClean(sandbox)
   } finally {
     fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
