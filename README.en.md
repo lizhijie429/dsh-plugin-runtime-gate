@@ -175,7 +175,7 @@ The bundle inserts row `runtime-gate` (`dsh-plugin-runtime-gate`). The browser c
 
 ## Security and privacy
 
-- Plugin-under-test runs with a positive-allowlist environment: system essentials, PATH, locale and proxy variables survive; anything token/secret/password/key/auth/cookie/session-like and CI-injected variables (`ACTIONS_*`, `GITHUB_*`, `RUNNER_*`, etc.) are dropped, then only temporary `DSH_HOME`, loopback mock URL and a fake key are added.
+- Plugin-under-test runs with a positive-allowlist environment: system essentials, PATH, locale and proxy variables survive; anything token/secret/password/key/auth/cookie/session-like and CI-injected variables (`ACTIONS_*`, `GITHUB_*`, `RUNNER_*`, etc.) are dropped, then only temporary `DSH_HOME`, loopback mock URL and a fake key are added. On Windows the system roots (`SystemRoot`, `windir`, `SystemDrive`, `ProgramData`, `ComSpec`) are normalized to expanded absolute paths (for example `%SystemDrive%\ProgramData` becomes `C:\ProgramData`), and unresolvable cache/temp variables are dropped so PowerShell/CLR cannot materialize a literal `%SystemDrive%\ProgramData\Microsoft\Windows\Caches` directory in the current workspace.
 - User profiles are not read or written. Verification uses a fresh temp home, temp workspaces and cleans up by default (`--keep-temp` keeps it for inspection).
 - Child processes have timeouts and tree termination (Windows `taskkill /T /F`, POSIX process groups).
 - Mock LLM binds `127.0.0.1` ephemeral port only; `NO_PROXY` includes loopback to avoid proxy interception.

@@ -302,7 +302,7 @@ Host 插件在 `tools` 服务可用时注册只读工具 `runtime_gate`：`actio
 
 ## 11. 安全、隐私与隔离
 
-- **子进程环境**：默认正向允许列表（系统必需变量、`PATH`、locale、代理等）；任何含 `TOKEN`/`SECRET`/`PASSWORD`/`API_KEY`/`PRIVATE`/`AUTH`/`COOKIE`/`SESSION` 的变量与 `ACTIONS_*`/`GITHUB_*`/`RUNNER_*` 等 CI 注入变量都会被丢弃，然后只加入临时 `DSH_HOME`、回环 Mock URL 与假 Key `dsh-runtime-gate-mock`。
+- **子进程环境**：默认正向允许列表（系统必需变量、`PATH`、locale、代理等）；任何含 `TOKEN`/`SECRET`/`PASSWORD`/`API_KEY`/`PRIVATE`/`AUTH`/`COOKIE`/`SESSION` 的变量与 `ACTIONS_*`/`GITHUB_*`/`RUNNER_*` 等 CI 注入变量都会被丢弃，然后只加入临时 `DSH_HOME`、回环 Mock URL 与假 Key `dsh-runtime-gate-mock`。Windows 下还会归一化系统根变量：`SystemRoot`/`windir`/`SystemDrive`/`ProgramData`/`ComSpec` 始终为展开后的绝对路径（例如 `%SystemDrive%\ProgramData` → `C:\ProgramData`），无法解析的缓存/临时变量会被丢弃，避免 PowerShell/CLR 把 `%SystemDrive%\ProgramData\Microsoft\Windows\Caches` 当成相对路径写进当前工作目录。
 - **用户 profile**：验证始终使用全新临时 `DSH_HOME`；不读取也不写入真实用户 profile。`--register` 只写注册表/报告目录。
 - **临时目录**：默认在结束后递归删除；`--keep-temp` 保留并在 stderr 打印路径。子进程有超时与进程树终止（Windows `taskkill /T /F`，POSIX 进程组）。
 - **Mock LLM**：只绑定 `127.0.0.1` 随机端口；不发起外网请求；`NO_PROXY` 自动包含回环地址避免企业代理劫持。

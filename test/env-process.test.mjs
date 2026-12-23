@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildCleanEnv, envGet, prependPath } from '../lib/env.mjs'
+import { buildCleanEnv, envGet, normalizeWindowsEnv, prependPath } from '../lib/env.mjs'
 import { findExecutableOnPath, runProcess, sanitizeDiagnostic, sanitizeText } from '../lib/process.mjs'
 
 test('env: allowlist keeps system/PATH, strips secrets and CI-injected variables, adds mock overrides', () => {
@@ -74,3 +74,41 @@ test('process: findExecutableOnPath finds node and diagnostics redact tokens', (
   assert.equal(sanitizeText('a\nb\u0000c', 100), 'a b c')
 })
 
+
+test('env: normalizes Windows root variables so unexpanded ProgramData cannot create cwd-relative CLR caches', () => {
+  const literal = { Path: 'C:\\Windows', SystemRoot: 'C:\\Windows', SystemDrive: '%SystemDrive%', ProgramData: '%SystemDrive%\\ProgramData' }
+  normalizeWindowsEnv(literal)
+  assert.equal(literal.SystemRoot, 'C:\\Windows')
+  assert.equal(literal.windir, 'C:\\Windows')
+  assert.equal(literal.SystemDrive, 'C:')
+  assert.equal(literal.ProgramData, 'C:\\ProgramData')
+  assert.equal(literal.ComSpec, 'C:\\Windows\\System32\\cmd.exe')
+  assert.equal(literal.PATHEXT, '.COM;.EXE;.BAT;.CMD')
+
+  const stripped = { Path: 'C:\\Windows' }
+  normalizeWindowsEnv(stripped)
+  assert.equal(stripped.SystemRoot, 'C:\\Windows')
+  assert.equal(stripped.SystemDrive, 'C:')
+  assert.equal(stripped.ProgramData, 'C:\\ProgramData')
+
+  const alternateDrive = { windir: 'D:\\WinNT', ProgramData: '%SystemDrive%\\ProgramData' }
+  normalizeWindowsEnv(alternateDrive)
+  assert.equal(alternateDrive.SystemRoot, 'D:\\WinNT')
+  assert.equal(alternateDrive.SystemDrive, 'D:')
+  assert.equal(alternateDrive.ProgramData, 'D:\\ProgramData')
+  assert.equal(alternateDrive.ComSpec, 'D:\\WinNT\\System32\\cmd.exe')
+
+  const userPaths = { SystemRoot: 'C:\\Windows', USERPROFILE: 'C:\\Users\\demo', TEMP: '%USERPROFILE%\\AppData\\Local\\Temp', APPDATA: '%UNKNOWN_VAR%\\AppData' }
+  normalizeWindowsEnv(userPaths)
+  assert.equal(userPaths.TEMP, 'C:\\Users\\demo\\AppData\\Local\\Temp')
+  assert.equal(userPaths.APPDATA, undefined, 'unresolvable cache variables are dropped rather than passed literally')
+
+  if (process.platform === 'win32') {
+    const { env } = buildCleanEnv({ Path: 'C:\\Windows', SystemRoot: 'C:\\Windows', ProgramData: '%SystemDrive%\\ProgramData', DEEPSEEK_API_KEY: 'sk-real-secret' })
+    assert.equal(envGet(env, 'SystemDrive'), 'C:')
+    assert.equal(envGet(env, 'ProgramData'), 'C:\\ProgramData')
+    assert.equal(envGet(env, 'ComSpec'), 'C:\\Windows\\System32\\cmd.exe')
+    assert.equal(envGet(env, 'DEEPSEEK_API_KEY'), undefined)
+    for (const key of ['SystemRoot', 'windir', 'SystemDrive', 'ProgramData', 'ComSpec']) assert.equal(/%[A-Za-z_]+%/.test(envGet(env, key) ?? ''), false, key + ' must not stay unexpanded')
+  }
+})

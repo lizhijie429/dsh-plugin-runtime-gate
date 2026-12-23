@@ -20,7 +20,7 @@
 | `lib/schema.mjs` | vendored schemastery 的 volatile 根 schema |
 | `lib/scenario.mjs` | L4 `dsh-plugin-runtime-gate.config.json` 校验与查找 |
 | `lib/tar.mjs` | 零依赖 ustar+gzip 创建/读取、`filesSha256`、SRI SHA-512、读取 tar 内 manifest |
-| `lib/env.mjs` | 正向允许列表环境构造、PATH 前置、大小写不敏感读取 |
+| `lib/env.mjs` | 正向允许列表环境构造、Windows 系统根变量归一化/展开、PATH 前置、大小写不敏感读取 |
 | `lib/process.mjs` | 无 shell 子进程、有界尾部输出、超时进程树终止、诊断脱敏 |
 | `lib/runtime.mjs` | DSH Runtime Locator：npm 包、桌面 exe、桌面/ npm 垫片、版本探测与 `^0.3.0-rc.4` 基线 |
 | `lib/pack.mjs` | `npm pack`（本地目录）、直接打包（已安装目录）、tarball 读取与产物哈希 |
@@ -111,7 +111,7 @@
 `startVerify(name)` 重新读取状态板确认包已安装，构造 CLI 参数：`verify <packageDir> --installed --register --state-dir <stateDir> --out <reportDir> --json [--dsh <runtimeArg>]`。
 
 - Node 启动命令：普通 Node 下为 `process.execPath`；Electron 下为 `process.execPath` + `ELECTRON_RUN_AS_NODE=1`，使 CLI 能读取 `app.asar` 内的 `installAnchor` 并解析桌面运行时。
-- 环境使用 `buildCleanEnv(process.env)`，不把浏览器的任何输入放进环境。
+- 环境使用 `buildCleanEnv(process.env)`，不把浏览器的任何输入放进环境；Windows 下 `normalizeWindowsEnv` 会先把 `SystemRoot`/`windir`/`SystemDrive`/`ProgramData`/`ComSpec` 归一化为展开后的绝对路径并丢弃无法解析的缓存/临时变量，防止 PowerShell/CLR 在子进程 cwd 生成字面量 `%SystemDrive%` 缓存目录。
 - 单任务：`running` 非空时返回 409；`runProcess` 的 `onChild` 暴露子进程句柄供 `cancel` 调用 `killTree`。`cancel` 先置 `cancelRequested`，若子进程句柄尚未到达，`onChild` 到达时立即终止，避免取消竞态。
 - 任务完成后用 `validateReceipt` 解析并校验 stdout 中 CLI 输出的收据（失败 verdict 的退出码非零时仍解析），记录 `lastRun`（verdict、highestLevel、reportDir、message、`cancelled`），并安排下一次 `on-stale` 检查。
 
