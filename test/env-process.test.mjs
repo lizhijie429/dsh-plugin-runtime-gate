@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildCleanEnv, envGet, normalizeWindowsEnv, prependPath } from '../lib/env.mjs'
-import { findExecutableOnPath, runProcess, sanitizeDiagnostic, sanitizeText } from '../lib/process.mjs'
+import { findExecutableOnPath, redactDiagnosticPaths, runProcess, sanitizeDiagnostic, sanitizeText } from '../lib/process.mjs'
 
 test('env: allowlist keeps system/PATH, strips secrets and CI-injected variables, adds mock overrides', () => {
   const source = {
@@ -75,6 +75,11 @@ test('process: findExecutableOnPath finds node and diagnostics redact tokens', (
   assert.ok(!sanitized.includes('sk-abcdefghijklmnop'))
   assert.ok(sanitized.includes('[redacted]'))
   assert.equal(sanitizeText('a\nb\u0000c', 100), 'a b c')
+  const windowsSample = ['C:', 'Users', 'alice', 'secret', 'package.json'].join(String.fromCharCode(92))
+  const posixSample = ['', 'home', 'alice', 'repo', 'file.txt'].join('/')
+  assert.equal(redactDiagnosticPaths('cannot read ' + windowsSample), 'cannot read <path>')
+  assert.equal(redactDiagnosticPaths('open ' + posixSample + ' failed'), 'open <path> failed')
+  assert.equal(redactDiagnosticPaths('see https://example.com/a/b'), 'see https://example.com/a/b')
 })
 
 

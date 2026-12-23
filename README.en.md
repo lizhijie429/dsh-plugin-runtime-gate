@@ -11,7 +11,7 @@ Runtime verification gate and compatibility matrix for DSH plugins. It installs 
 - Packs a local plugin with real `npm pack` (or reads a `.tgz` / installed directory) and installs it with the real `dsh plugin --profile headless add` command, letting the official installer evaluate `engines.dsh` and select bundles.
 - Runs a real `--profile headless` agent loop against a loopback-only Mock LLM speaking DeepSeek/Anthropic Messages SSE (no API key needed).
 - Uses an internal probe plugin to observe all 7 core hooks, a `gate_probe` tool round-trip, loader activation state and workspace changes.
-- Supports author-declared L4 scenarios in `dsh-plugin-runtime-gate.config.json`: scripted tool/text turns with assertions on offered tools, tool calls and inputs, tool results, system prompt fragments, workspace globs, exit code and final text.
+- Supports author-declared L4 scenarios in `dsh-plugin-runtime-gate.config.json`: scripted tool/text turns with assertions on offered tools, tool calls and inputs, tool results, system prompt fragments, workspace globs, exit code and final text; optional top-level `activationWorkspaceChanges` lets a plugin declare deliberate activation scaffolding without weakening the generic probe check.
 - `--full` adds L5: `dsh plugin remove` must leave the profile bootable and the target loader entry absent.
 - Writes `receipt.json` / `summary.md` per run and `matrix.json` / `matrix.md` across runtimes; optionally updates `$DSH_HOME/runtime-gate/registry.json`.
 - The DSH settings section **Runtime Gate** (`运行时门禁`) shows installed third-party plugins, status/staleness, latest evidence and explicit re-verify / copy-command actions.
@@ -25,8 +25,8 @@ Runtime verification gate and compatibility matrix for DSH plugins. It installs 
 
 ## Requirements
 
-- DSH `^0.3.0-rc.4` (verified against `0.3.0-rc.4`). Older versions such as `0.2.2-rc.5` are filtered out.
-- CLI runtime Node.js `>=24.9`. Note DSH `0.3.0-rc.4` itself requires Node `^24.22.3 || >=26.13.1`; the bundled DeepSeek Harness Desktop runtime satisfies that.
+- DSH `^0.3.0-rc.5` (verified against `0.3.0-rc.5`). Older versions such as `0.3.0-rc.4` and `0.2.2-rc.5` are filtered out.
+- CLI runtime Node.js `>=24.9`. Note DSH `0.3.0-rc.5` itself requires Node `^24.22.3 || >=26.13.1`; the bundled DeepSeek Harness Desktop runtime satisfies that.
 - Local directory packing needs `npm`. DSH Desktop CLI provides its own pnpm; npm-installed DSH needs `pnpm` on `PATH` for `plugin add`.
 
 ## Install
@@ -133,13 +133,14 @@ Place `dsh-plugin-runtime-gate.config.json` at the plugin root (or pass `--confi
 
 - Up to 20 uniquely named scenarios; each `llm` script has 1–50 steps, each step exactly one of `{ tool, input? }` or `{ text }`.
 - Optional `profilePatch` resolves relative to the config file and must exist; it is passed as an extra `--patch` for scenario runs.
+- Optional top-level `activationWorkspaceChanges` is a string-array of workspace-relative globs for files the target plugin deliberately creates or changes during the generic activation/probe run. The probe marker is still mandatory and any undeclared change still fails `L3.workspace`.
 - Main-agent requests (with `tools`) consume script steps. Auxiliary no-tools requests (e.g. session title) always get plain text and do not consume steps.
 - `expect` keys: `toolsAvailable`, `toolCalls` (input subset match + result status), `toolResultContains`, `systemPromptContains`, `workspaceChanges` (all observed changes must match a listed `*`/`?` glob), `exitCode`, `finalTextContains`.
-- All 7 hooks must also be observed during each scenario run.
+- A scenario that calls tools must observe all 7 hooks; a text-only scenario requires only the three model hooks it can reach (`system-prompt/assemble`, `agent/pre-step`, `llm/stream`). Generic L3 always verifies all 7 hooks in the probe run.
 
 ## Receipts, registry and matrix
 
-A receipt (`schema/receipt.v1.schema.json`, kind `dsh-plugin-runtime-gate/receipt`) contains runner, subject (`enginesDsh`, `tarballSha512`, `filesSha256`, `fileCount`, kinds), runtime tuple, declared range/admission, verdict, highest level, checks, compact observations, warnings and `receiptDigest`. `filesSha256` is deterministic over sorted relative paths/content hashes; `tarballSha512` is SRI over the exact installed tarball bytes; `receiptDigest` is SHA-256 over canonicalized receipt content excluding itself. Receipts contain no absolute paths, environment values or full system prompts.
+A receipt (`schema/receipt.v1.schema.json`, kind `dsh-plugin-runtime-gate/receipt`) contains runner, subject (`enginesDsh`, `tarballSha512`, `filesSha256`, `fileCount`, kinds), runtime tuple, declared range/admission, verdict, highest level, checks, compact observations, warnings and `receiptDigest`. `filesSha256` is deterministic over sorted relative paths/content hashes; `tarballSha512` is SRI over the exact installed tarball bytes; `receiptDigest` is SHA-256 over canonicalized receipt content excluding itself. Diagnostics redact Windows, UNC and common POSIX absolute paths, and checks/evidence/observations/warnings are recursively sanitized before the digest is computed; receipts contain no absolute paths, environment values or full system prompts.
 
 Local registry: `$DSH_HOME/runtime-gate/registry.json` (`schemaVersion: 1`, `receipts` deduped by plugin artifact + runtime tuple + runner version, newest `keepHistory`). Corrupt files are ignored with warnings.
 
@@ -232,13 +233,13 @@ cd dsh-plugin-runtime-gate
 # 1. Sync version, CHANGELOG and docs; start from a clean working tree
 npm run verify                                     # with a local DSH this also covers L1-L5 integration tests + pack:check
 git add .
-git commit -m "release: v0.1.2"
-git tag v0.1.2                                      # must equal package.json version (without the leading v)
+git commit -m "release: v0.1.3"
+git tag v0.1.3                                      # must equal package.json version (without the leading v)
 git push origin main --tags                         # triggers publish.yml
 ```
 
 - Pushing a `v*` tag triggers `.github/workflows/publish.yml`; the workflow can also be started manually with `workflow_dispatch` (manual runs publish the current `package.json` version without a tag check).
-- Run `npm run verify` on a machine with DSH `^0.3.0-rc.4` before tagging: GitHub-hosted runners have no DSH runtime, so the real-DSH integration tests auto-skip there and CI covers unit tests plus `pack:check`.
+- Run `npm run verify` on a machine with DSH `^0.3.0-rc.5` before tagging: GitHub-hosted runners have no DSH runtime, so the real-DSH integration tests auto-skip there and CI covers unit tests plus `pack:check`.
 - `prepublishOnly` is `npm run verify`, so a local `npm publish` (npm login/OTP required) runs the same tests and packed-file checks first.
 
 ### CI

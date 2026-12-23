@@ -1,6 +1,6 @@
 # dsh-plugin-runtime-gate — 实现细节
 
-本文描述 `0.1.2` 的架构、验证管线、隔离边界与测试策略。面向使用者的说明见根目录 `README.md` / `README.en.md`。
+本文描述 `0.1.3` 的架构、验证管线、隔离边界与测试策略。面向使用者的说明见根目录 `README.md` / `README.en.md`。
 
 ## 1. 总览
 
@@ -22,7 +22,7 @@
 | `lib/tar.mjs` | 零依赖 ustar+gzip 创建/读取、`filesSha256`、SRI SHA-512、读取 tar 内 manifest |
 | `lib/env.mjs` | 正向允许列表环境构造、Windows 系统根变量归一化/展开、PATH 前置、大小写不敏感读取 |
 | `lib/process.mjs` | 无 shell 子进程、有界尾部输出、超时进程树终止、诊断脱敏 |
-| `lib/runtime.mjs` | DSH Runtime Locator：npm 包、桌面 exe、桌面/ npm 垫片、版本探测与 `^0.3.0-rc.4` 基线 |
+| `lib/runtime.mjs` | DSH Runtime Locator：npm 包、桌面 exe、桌面/ npm 垫片、版本探测与 `^0.3.0-rc.5` 基线 |
 | `lib/pack.mjs` | `npm pack`（本地目录）、直接打包（已安装目录）、tarball 读取与产物哈希 |
 | `lib/probe.mjs` / `lib/probe-package.mjs` | 内部探针插件源码与内存生成 probe `.tgz` |
 | `lib/mock-llm.mjs` | 回环 Mock LLM，Messages SSE 协议，主/辅助请求区分与脚本状态 |
@@ -54,7 +54,7 @@
    cwd 为全新临时工作区；环境加入 `DSH_HOME`、`DEEPSEEK_BASE_URL=<mock>`、`DEEPSEEK_API_KEY=dsh-runtime-gate-mock`、`DSH_RUNTIME_GATE_OBS=<artifacts>/obs-*.json`、`NO_PROXY` 回环项。
 7. **观测**：解析 stdout NDJSON 事件（`tool_call`、`tool_result`、`final` 等）；读取探针 JSON（Hook 计数/顺序、Loader 快照、探针调用、错误）；对工作区前后做文件/目录/符号链接快照差分。
 8. **断言**：`evaluateGenericGate` 产生 L2/L3 检查；目标未激活时把 L3 标记为 `skip`（不把探针自身 loop 通过冒充目标通过）并提前结束。激活通过时再执行 L4 场景与 L5 卸载。
-9. **收据/清理**：清理临时目录（或保留），生成 `receiptDigest`；可选写入注册表。失败/异常路径通过 `finally` 关闭 Mock 服务、清理临时目录。
+9. **收据/清理**：清理临时目录（或保留），生成 `receiptDigest`；可选写入注册表。生成前对 checks、evidence、compact observations、warnings 递归脱敏本机绝对路径（诊断文本也由 `sanitizeDiagnostic` 去除 Windows 盘符、UNC 与常见 POSIX 根路径），失败路径同样不泄露临时目录。失败/异常路径通过 `finally` 关闭 Mock 服务、清理临时目录。
 
 ## 4. 探针（`lib/probe.mjs`）
 
@@ -66,7 +66,7 @@
 - 注册 `gate_probe` 工具：参数 `marker`，在工作区写 `gate-probe-<marker>.txt`，返回 `{ ok: true, text: 'gate probe ok' }`；输出 schema 与 render 符合 DSH 工具协议。
 - 注意：不在 `ctx.effect` 的 dispose 回调里重写 loader 快照——卸载阶段 Loader 条目已被拆除，会把有效快照覆盖为空。
 
-`state` 数值来自对 DSH `0.3.0-rc.4` 的实测（`2` 激活、`1` 等待/启动中、`3` 失败）；这是内部细节，DSH 升级需重新确认。缺服务检测使用 `Object.keys(fiber.inject).filter(name => fiber.ctx.get(name) === undefined)`。
+`state` 数值来自对 DSH `0.3.0-rc.5` 的实测（rc.4 同值）（`2` 激活、`1` 等待/启动中、`3` 失败）；这是内部细节，DSH 升级需重新确认。缺服务检测使用 `Object.keys(fiber.inject).filter(name => fiber.ctx.get(name) === undefined)`。
 
 ## 5. Mock LLM（`lib/mock-llm.mjs`）
 
@@ -79,9 +79,9 @@
 
 - `snapshotDirectory` 递归记录目录（带尾 `/`）、普通文件（大小+SHA-256）、符号链接目标；`diffSnapshots` 输出 `{path, kind: added|changed|removed}` 并按路径排序。
 - `matchWorkspacePattern`：`*` → `.*`，`?` → `.`，其余正则元字符转义，整路径锚定；路径与模式都统一 `/` 并去前导 `./` 与尾 `/`。
-- 通用门禁允许的唯一变更文件是 `gate-probe-runtime-gate.txt`；场景门禁要求所有变更匹配 `expect.workspaceChanges` 中至少一个模式。
+- 通用门禁始终要求 `gate-probe-runtime-gate.txt` 被创建，并拒绝所有未声明变更；作者可在场景配置顶层用 `activationWorkspaceChanges` 声明目标插件激活时有意创建的文件（glob）。场景门禁要求所有变更匹配 `expect.workspaceChanges` 中至少一个模式。
 - 场景 `toolCalls` 的 `input` 采用深子集匹配；`status: 'ok'` 要求对应 `tool_result.status === 'completed'`，`'error'` 要求 `'error'`。
-- `evaluateHookChain` 要求 7 个 Hook 计数均 ≥1；缺失即 `hook-chain-broken`。
+- `evaluateHookChain` 对通用 L3 要求 7 个 Hook 计数均 ≥1；L4 场景若脚本调用了工具则要求 7 个，纯文本场景只要求可到达的 3 个模型 Hook；缺失即 `hook-chain-broken`。
 - `evaluateActivation`：先按精确包名或 `pkg/...` 前缀匹配 Loader 条目；无条目时若 manifest 有 `dsh.client` 返回 `inconclusive/client-only-not-covered`，否则 `entry-missing`；有未激活条目时若 `missingServices` 非空返回 `inconclusive/env-service-missing`，否则 `entry-inactive`。
 
 ## 7. 收据与哈希
@@ -108,7 +108,7 @@
 
 ### 8.3 验证任务
 
-`startVerify(name)` 重新读取状态板确认包已安装，构造 CLI 参数：`verify <packageDir> --installed --register --state-dir <stateDir> --out <reportDir> --json [--dsh <runtimeArg>]`。
+`startVerify(name)` 重新读取状态板确认包已安装，构造 CLI 参数：`verify <packageDir> --installed --register --state-dir <stateDir> --out <reportDir> --json --keep-history <config.keepHistory> [--dsh <runtimeArg>]`。
 
 - Node 启动命令：普通 Node 下为 `process.execPath`；Electron 下为 `process.execPath` + `ELECTRON_RUN_AS_NODE=1`，使 CLI 能读取 `app.asar` 内的 `installAnchor` 并解析桌面运行时。
 - 环境使用 `buildCleanEnv(process.env)`，不把浏览器的任何输入放进环境；Windows 下 `normalizeWindowsEnv` 会先把 `SystemRoot`/`windir`/`SystemDrive`/`ProgramData`/`ComSpec` 归一化为展开后的绝对路径并丢弃无法解析的缓存/临时变量，防止 PowerShell/CLR 在子进程 cwd 生成字面量 `%SystemDrive%` 缓存目录。
@@ -143,7 +143,8 @@
   - `hello` 正例复制到含中文与空格的临时路径，经 CLI 执行 `verify --full --json --out --register`，断言 L5、L4 场景、注册表、矩阵合并、用户 `DSH_HOME` 快照不变、临时目录清理；fixture 在 `apply` 中检测父进程 `FAKE_PARENT_SECRET` 是否泄漏。
   - `--installed` 模式对已安装形态目录直接打包并验证 L4，覆盖 Host 设置页触发的实际打包路径（不依赖 npm）。
   - `bad-hook`：监听器吞掉 `next()` → `hook-chain-broken`，最高 L2。
-  - `bad-file`：激活时在工作区写文件 → `unexpected-workspace-change`，最高 L2。
+  - `bad-file`：激活时写未声明的工作区文件 → `unexpected-workspace-change`，最高 L2；声明在 `activationWorkspaceChanges` 中的激活脚手架（如 `dsh-root-temp-guard` 的 `.gitignore` / `tmp`）放行，但探针文件仍必须创建。
+- 新增单元回归：打包失败收据不含本机绝对路径、`activationWorkspaceChanges` 放行与部分声明拒绝、纯文本场景的 Hook 范围、Host 透传非默认 `keepHistory`。
   - `crash`：`apply` 抛错 → Loader `state === 3` → `entry-inactive`，最高 L1。
   - `incompatible`：`engines.dsh: 0.2.2-rc.5` → 官方安装器拒绝 → `declared-incompatible`，最高 L0。
 - **打包检查**（`scripts/check-pack.mjs`）：真实 `npm pack` 后解包检查必需文件、禁止目录（`test/`、`scripts/`、`docs/`、`.github/`、`tmp/` 等不进入发布物）与文本文件无 BOM。

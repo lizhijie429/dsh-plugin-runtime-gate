@@ -17,6 +17,14 @@
       "type": "string",
       "minLength": 1
     },
+    "activationWorkspaceChanges": {
+      "type": "array",
+      "description": "Workspace-relative glob patterns the target plugin may create/change during the generic activation/probe run.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
     "timeoutSec": {
       "type": "integer",
       "minimum": 1,

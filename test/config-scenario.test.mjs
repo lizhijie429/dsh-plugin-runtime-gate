@@ -54,6 +54,7 @@ test('scenario: validates tool/text scripts and expectations', () => {
       schemaVersion: 1,
       timeoutSec: 45,
       profilePatch: 'extra.yml',
+      activationWorkspaceChanges: [' .gitignore ', 'tmp'],
       scenarios: [{
         name: ' hello ', 
         prompt: ' Call hello ', 
@@ -63,6 +64,7 @@ test('scenario: validates tool/text scripts and expectations', () => {
     }, { baseDir: dir })
     assert.equal(normalized.timeoutSec, 45)
     assert.equal(normalized.profilePatch, path.join(dir, 'extra.yml'))
+    assert.deepEqual(normalized.activationWorkspaceChanges, ['.gitignore', 'tmp'])
     assert.equal(normalized.scenarios[0].name, 'hello')
     assert.equal(normalized.scenarios[0].prompt, 'Call hello')
     assert.deepEqual(normalized.scenarios[0].llm[0], { kind: 'tool', tool: 'hello', input: { name: 'Ada' } })
@@ -87,6 +89,8 @@ test('scenario: rejects malformed documents with ScenarioConfigError', () => {
     { ...base, scenarios: [{ name: 'same', prompt: 'a', llm: [{ text: 'x' }] }, { name: 'same', prompt: 'b', llm: [{ text: 'y' }] }] },
     { ...base, profilePatch: 'missing.yml' },
     { ...base, timeoutSec: 0 },
+    { ...base, activationWorkspaceChanges: 'tmp' },
+    { ...base, activationWorkspaceChanges: [1] },
   ]
   for (const doc of bad) assert.throws(() => normalizeScenarioConfig(doc, { baseDir: process.cwd() }), ScenarioConfigError)
 })

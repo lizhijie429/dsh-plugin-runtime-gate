@@ -173,7 +173,7 @@ test('host controller: allows only discovered installed plugins, rejects concurr
     assert.equal((await controller.startVerify('not-installed')).status, 404)
     config = normalizeConfig({ enabled: false })
     assert.equal((await controller.startVerify('@scope/bundle')).status, 403)
-    config = normalizeConfig({ runtimePath: 'D:\\explicit\\dsh' })
+    config = normalizeConfig({ runtimePath: 'D:\\explicit\\dsh', keepHistory: 9 })
     const started = await controller.startVerify('@scope/bundle')
     assert.equal(started.ok, true)
     assert.equal(started.status, 202)
@@ -196,6 +196,9 @@ test('host controller: allows only discovered installed plugins, rejects concurr
     assert.equal(call.args[1], 'verify')
     assert.equal(call.args[2], path.join(fixture.profileDir, 'node_modules', '@scope', 'bundle'))
     for (const flag of ['--installed', '--register', '--json', '--dsh']) assert.ok(call.args.includes(flag), 'missing ' + flag)
+    const keepHistoryIndex = call.args.indexOf('--keep-history')
+    assert.ok(keepHistoryIndex >= 0, 'host-triggered verification must forward keepHistory')
+    assert.equal(call.args[keepHistoryIndex + 1], '9', 'the configured receipt cap must reach the CLI')
     assert.ok(!call.args.includes('plain-plugin'))
     assert.equal((await controller.cancelVerify()).status, 409)
   } finally {

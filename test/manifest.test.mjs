@@ -24,7 +24,7 @@ test('manifest: package identity, exports, files whitelist and DSH bundle/client
   assert.ok(fs.existsSync(path.join(ROOT, manifest.icon)))
   for (const item of ['index.mjs', 'bin', 'lib', 'vendor', 'locale/*.json', 'assets', 'schema', 'examples', 'cordis.patch.yml', 'README.md', 'README.en.md', 'CHANGELOG.md', 'LICENSE']) assert.ok(manifest.files.includes(item), 'files whitelist missing ' + item)
   assert.equal(manifest.engines.node, '>=24.9')
-  assert.equal(manifest.engines.dsh, '^0.3.0-rc.4')
+  assert.equal(manifest.engines.dsh, '^0.3.0-rc.5')
   assert.equal(manifest.dsh.manifestVersion, 1)
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
   assert.equal(manifest.dsh.client.platform, 'web')

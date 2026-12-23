@@ -160,3 +160,38 @@ test('assertions: uninstall confirms boot without target entries', () => {
   assert.equal(residual.find(item => item.id === 'L5.target-entry-absent').status, 'fail')
 })
 
+
+test('assertions: generic gate accepts only author-declared activation workspace changes', () => {
+  const run = makeRun({
+    workspaceChanges: [
+      { path: GENERIC_PROBE_FILE, kind: 'added' },
+      { path: '.gitignore', kind: 'added' },
+      { path: 'tmp', kind: 'added' },
+    ],
+  })
+  const undeclared = evaluateGenericGate({ run, observations: makeObs(), manifest, targetName: 'demo-plugin' }).find(item => item.id === 'L3.workspace')
+  assert.equal(undeclared.status, 'fail')
+  assert.equal(undeclared.code, 'unexpected-workspace-change')
+  const declared = evaluateGenericGate({ run, observations: makeObs(), manifest, targetName: 'demo-plugin', allowedWorkspaceChanges: ['.gitignore', 'tmp'] }).find(item => item.id === 'L3.workspace')
+  assert.equal(declared.status, 'pass')
+  assert.deepEqual(declared.evidence.expectedAllowed, [GENERIC_PROBE_FILE, '.gitignore', 'tmp'])
+  const partial = evaluateGenericGate({ run, observations: makeObs(), manifest, targetName: 'demo-plugin', allowedWorkspaceChanges: ['.gitignore'] }).find(item => item.id === 'L3.workspace')
+  assert.equal(partial.status, 'fail')
+  assert.match(partial.message, /tmp/)
+})
+test('assertions: a text-only scenario only requires hooks it can reach', () => {
+  const scenario = {
+    name: 'text only', prompt: 'p', timeoutSec: undefined,
+    llm: [{ kind: 'text', text: 'Done.' }],
+    expect: { toolsAvailable: [], toolCalls: [], toolResultContains: undefined, systemPromptContains: [], workspaceChanges: ['tmp'], exitCode: 0, finalTextContains: 'Done.' },
+  }
+  const run = makeRun({ events: [{ type: 'final', reason: { kind: 'completed' }, text: 'Done.' }], workspaceChanges: [{ path: 'tmp', kind: 'added' }] })
+  const observations = makeObs({ hooks: { 'system-prompt/assemble': 1, 'agent/pre-step': 1, 'llm/stream': 1 } })
+  const checks = evaluateScenario({ scenario, run, observations, mockState: run.mockState })
+  const hookCheck = checks.find(item => item.id === 'L4.scenario.text only.hook-chain')
+  assert.equal(hookCheck.status, 'pass')
+  assert.deepEqual(hookCheck.evidence.required, ['system-prompt/assemble', 'agent/pre-step', 'llm/stream'])
+  const missingModelHook = evaluateScenario({ scenario, run, observations: makeObs({ hooks: { 'system-prompt/assemble': 1 } }), mockState: run.mockState }).find(item => item.id === 'L4.scenario.text only.hook-chain')
+  assert.equal(missingModelHook.status, 'fail')
+  assert.match(missingModelHook.message, /agent\/pre-step/)
+})

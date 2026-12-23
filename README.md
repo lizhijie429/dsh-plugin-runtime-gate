@@ -108,6 +108,8 @@ npx dsh-plugin-runtime-gate matrix --merge runtime-gate-out --out matrix-out
 }
 ```
 
+顶层可选 `activationWorkspaceChanges` 用于声明目标插件在通用激活/探针阶段会主动创建的工作区文件（glob，例如临时目录与 `.gitignore`）；未声明的变更仍会使 `L3.workspace` 失败，探针标记文件始终必须存在。通用门禁保持严格，只有作者明确声明的激活准备才被接受。
+
 `expect` 还支持 `systemPromptContains`、`workspaceChanges`、`exitCode` 等断言；完整字段见 [`schema/scenario.v1.schema.json`](schema/scenario.v1.schema.json) 与 [`examples/dsh-plugin-runtime-gate.config.json`](examples/dsh-plugin-runtime-gate.config.json)。
 
 ## 基本配置
@@ -131,7 +133,7 @@ DSH 设置页（**设置 → 运行时门禁**）可修改：
 
 ## 兼容性与开发
 
-- DSH `^0.3.0-rc.4`，Node.js `>=24.9`；零运行时 npm 依赖。
+- DSH `^0.3.0-rc.5`，Node.js `>=24.9`；零运行时 npm 依赖（已在 DSH 0.3.0-rc.5 实测通过）。
 - `npm test`：单元测试 + 真实 DSH 集成测试（无 DSH 时自动跳过）。
 - `npm run verify`：测试 + 真实 `npm pack` 发布物检查。
 - 发布：推送与 `package.json` 版本一致的 `v*` tag，由 `.github/workflows/publish.yml` 通过 npm Trusted Publishing（OIDC）自动验证并发布。

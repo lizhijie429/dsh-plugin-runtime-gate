@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3
+
+- **Re-verified against DSH 0.3.0-rc.5**: the rc.4→rc.5 source diff changes none of the Host/Client contracts used here; `engines.dsh` baseline moves to `^0.3.0-rc.5`. Real DSH 0.3.0-rc.5 headless verification passes for this plugin and for all four plugins in this workspace (root temp guard 19/19 including L4/L5; the other three 13 pass, 1 optional L4 skip).
+- **Receipt privacy hardening**: diagnostics now redact Windows drive-rooted, UNC and common POSIX absolute paths, and `verifyPlugin` recursively sanitizes checks, evidence, compact observations and warnings before computing `receiptDigest`. A pack-failure receipt no longer leaks the input or temporary directory path; regression test covers both sanitization and temp cleanup. (`sanitizeDiagnostic` keeps URLs intact.)
+- **Author-declared activation workspace allowance**: scenario config v1 gains optional top-level `activationWorkspaceChanges` globs. The generic L3 workspace check always requires the probe marker and rejects undeclared changes, while allowing the target plugin to declare deliberate activation scaffolding (used by `dsh-root-temp-guard` for `.gitignore` / `tmp`).
+- **Scenario hook scope**: a text-only L4 scenario now requires only the model hooks it can reach instead of failing on tool hooks that cannot fire; a scenario that calls tools still requires all seven hooks, and generic L3 still verifies the full chain on every run.
+- **Host-triggered verification**: the settings controller now forwards the configured `keepHistory` value as `--keep-history` instead of always using the CLI default of 50; the host test asserts a non-default cap reaches the child arguments.
+- **Tests**: new regression coverage for receipt path redaction, activation workspace allowances, text-only scenario hooks and `keepHistory` forwarding; unit and real-DSH integration suites pass.
 ## 0.1.2
 
 - **Documentation and landing page**: simplified `README.md` around purpose, problems solved, core capabilities and usage; added a bilingual GitHub Pages landing page with the verification pipeline, L0–L5 levels, CLI examples, L4 scenario sample, settings and a DSH plugin family section; both READMEs link to the project page.
