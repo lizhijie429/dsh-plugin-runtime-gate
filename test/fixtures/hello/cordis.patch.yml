@@ -1,0 +1,3 @@
+- insert:
+    - id: gate-hello
+      name: "dsh-gate-hello"

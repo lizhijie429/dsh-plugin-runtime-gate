@@ -1,0 +1,20 @@
+# Bundle layer for dsh-plugin-runtime-gate.
+#
+# Inserts one Host row. The row id is also the settings namespace, the
+# settings.section id and the plugin-manager row key, so do not rename it.
+- insert:
+    - id: runtime-gate
+      name: 'dsh-plugin-runtime-gate'
+      config:
+        # Master switch for the settings API, status board and opt-in auto verification.
+        enabled: true
+        # A receipt older than this is shown as aged (evidence still readable).
+        maxAgeDays: 7
+        # off: only mark stale receipts; on-stale: re-verify plugins that already
+        # have a receipt and are stale after a DSH/plugin version change.
+        autoVerify: 'off'
+        # Optional explicit DSH runtime path (dsh package dir, bin.js, package.json
+        # or DeepSeek Harness executable). Empty uses profileContext/auto-detection.
+        runtimePath: ''
+        # Maximum receipts kept in the local registry.
+        keepHistory: 50

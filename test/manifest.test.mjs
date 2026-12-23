@@ -1,0 +1,85 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { BUNDLE_ID, PACKAGE_NAME, packageVersion, readOwnManifest } from '../lib/version.mjs'
+
+const ROOT = path.resolve(import.meta.dirname, '..')
+const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
+
+test('manifest: package identity, exports, files whitelist and DSH bundle/client declaration', () => {
+  assert.equal(manifest.name, 'dsh-plugin-runtime-gate')
+  assert.equal(manifest.name, PACKAGE_NAME)
+  assert.equal(manifest.version, packageVersion())
+  assert.equal(readOwnManifest().name, manifest.name)
+  assert.equal(manifest.type, 'module')
+  assert.equal(manifest.license, 'MIT')
+  assert.equal(manifest.main, 'index.mjs')
+  assert.equal(manifest.bin['dsh-plugin-runtime-gate'], './bin/dsh-plugin-runtime-gate.mjs')
+  assert.ok(fs.existsSync(path.join(ROOT, manifest.bin['dsh-plugin-runtime-gate'])))
+  assert.equal(manifest.exports['.'], './index.mjs')
+  assert.equal(manifest.exports['./client'], './lib/client.js')
+  assert.equal(manifest.exports['./package.json'], './package.json')
+  assert.equal(manifest.exports['./icon'], manifest.icon)
+  assert.ok(fs.existsSync(path.join(ROOT, manifest.icon)))
+  for (const item of ['index.mjs', 'bin', 'lib', 'vendor', 'locale/*.json', 'assets', 'schema', 'examples', 'cordis.patch.yml', 'README.md', 'README.en.md', 'CHANGELOG.md', 'LICENSE']) assert.ok(manifest.files.includes(item), 'files whitelist missing ' + item)
+  assert.equal(manifest.engines.node, '>=24.9')
+  assert.equal(manifest.engines.dsh, '^0.3.0-rc.4')
+  assert.equal(manifest.dsh.manifestVersion, 1)
+  assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
+  assert.equal(manifest.dsh.client.platform, 'web')
+  assert.equal(manifest.dsh.client.immediately, true)
+  assert.deepEqual(manifest.dsh.client.inject, ['@deepseek-ai/dsh-client-locale', '@deepseek-ai/dsh-client-ui-primitives', '@deepseek-ai/dsh-client-ui-settings'])
+  assert.ok(manifest.sideEffects.includes('./lib/client.js'))
+  assert.ok(manifest.scripts.test.includes('node --test'))
+  assert.ok(manifest.scripts.verify.includes('pack:check'))
+})
+
+test('manifest: bundle patch row id and default config stay aligned', () => {
+  const patch = fs.readFileSync(path.join(ROOT, 'cordis.patch.yml'), 'utf8')
+  assert.match(patch, /- insert:/)
+  assert.match(patch, /- id: runtime-gate/)
+  assert.equal(BUNDLE_ID, 'runtime-gate')
+  assert.match(patch, /name: 'dsh-plugin-runtime-gate'/)
+  assert.match(patch, /enabled: true/)
+  assert.match(patch, /maxAgeDays: 7/)
+  assert.match(patch, /autoVerify: 'off'/)
+  assert.match(patch, /runtimePath: ''/)
+  assert.match(patch, /keepHistory: 50/)
+  const localeZh = JSON.parse(fs.readFileSync(path.join(ROOT, 'locale', 'zh.json'), 'utf8'))
+  const localeEn = JSON.parse(fs.readFileSync(path.join(ROOT, 'locale', 'en.json'), 'utf8'))
+  assert.equal(localeZh.meta.title, '运行时门禁')
+  assert.equal(localeEn.meta.title, 'Runtime Gate')
+})
+
+test('manifest: authored text files are BOM-free UTF-8 and JSON files parse', () => {
+  const textExtensions = new Set(['.js', '.mjs', '.json', '.md', '.yml', '.yaml', '.svg', '.txt'])
+  const skipDirs = new Set(['.git', 'node_modules', 'vendor', 'tmp'])
+  const offenders = []
+  const jsonFiles = []
+  function walk(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (skipDirs.has(entry.name)) continue
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) { walk(full); continue }
+      if (!entry.isFile() || !textExtensions.has(path.extname(entry.name).toLowerCase())) continue
+      const data = fs.readFileSync(full)
+      if (data.length >= 3 && data[0] === 0xef && data[1] === 0xbb && data[2] === 0xbf) offenders.push(path.relative(ROOT, full))
+      if (entry.name.endsWith('.json')) jsonFiles.push(full)
+    }
+  }
+  walk(ROOT)
+  assert.deepEqual(offenders, [], 'files must not start with a UTF-8 BOM')
+  assert.ok(jsonFiles.length >= 6)
+  for (const file of jsonFiles) {
+    const text = fs.readFileSync(file, 'utf8')
+    assert.doesNotThrow(() => JSON.parse(text), 'invalid JSON: ' + path.relative(ROOT, file))
+  }
+})
+
+test('manifest: documented entry points and schemas exist', () => {
+  for (const rel of ['index.mjs', 'lib/client.js', 'lib/cli.mjs', 'lib/verify.mjs', 'README.md', 'README.en.md', 'CHANGELOG.md', 'LICENSE', 'docs/DETAIL.md', 'schema/receipt.v1.schema.json', 'schema/matrix.v1.schema.json', 'schema/scenario.v1.schema.json', 'examples/dsh-plugin-runtime-gate.config.json', 'scripts/check-pack.mjs']) {
+    assert.ok(fs.existsSync(path.join(ROOT, rel)), 'missing ' + rel)
+  }
+})
+

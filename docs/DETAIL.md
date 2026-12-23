@@ -1,0 +1,156 @@
+# dsh-plugin-runtime-gate — 实现细节
+
+本文描述 `0.1.0` 的架构、验证管线、隔离边界与测试策略。面向使用者的说明见根目录 `README.md` / `README.en.md`。
+
+## 1. 总览
+
+项目包含两个运行形态，共用同一套核心库：
+
+1. **CLI**（`bin/dsh-plugin-runtime-gate.mjs` → `lib/cli.mjs`）：独立 Node 程序，负责打包、临时 profile 安装、Mock LLM、断言、收据/矩阵/注册表。
+2. **DSH Host 插件**（`index.mjs`，bundle row `runtime-gate`）：挂载设置页 API 与只读工具，把显式验证请求转成后台 CLI 子进程；不直接导入 DSH 官方内部包，不修改用户 profile。
+
+客户端（`lib/client.js`）是 DSH Web 模块加载器格式的浏览器脚本，只通过受保护的 `/runtime-gate/api` 与 Host 通信。
+
+## 2. 模块表
+
+| 模块 | 职责 |
+|---|---|
+| `lib/version.mjs` | 包名、bundle/probe 常量、读取自身 manifest |
+| `lib/config.mjs` | Host 配置默认值、规范化、字段表、冲突检查、补丁校验 |
+| `lib/schema.mjs` | vendored schemastery 的 volatile 根 schema |
+| `lib/scenario.mjs` | L4 `dsh-plugin-runtime-gate.config.json` 校验与查找 |
+| `lib/tar.mjs` | 零依赖 ustar+gzip 创建/读取、`filesSha256`、SRI SHA-512、读取 tar 内 manifest |
+| `lib/env.mjs` | 正向允许列表环境构造、PATH 前置、大小写不敏感读取 |
+| `lib/process.mjs` | 无 shell 子进程、有界尾部输出、超时进程树终止、诊断脱敏 |
+| `lib/runtime.mjs` | DSH Runtime Locator：npm 包、桌面 exe、桌面/ npm 垫片、版本探测与 `^0.3.0-rc.4` 基线 |
+| `lib/pack.mjs` | `npm pack`（本地目录）、直接打包（已安装目录）、tarball 读取与产物哈希 |
+| `lib/probe.mjs` / `lib/probe-package.mjs` | 内部探针插件源码与内存生成 probe `.tgz` |
+| `lib/mock-llm.mjs` | 回环 Mock LLM，Messages SSE 协议，主/辅助请求区分与脚本状态 |
+| `lib/assertions.mjs` | 工作区快照/差分、通用门禁、L4 场景、L5 卸载断言 |
+| `lib/verify.mjs` | 验证编排：临时目录、安装、overlay、headless 运行、收据生成、清理/注册 |
+| `lib/receipt.mjs` | 收据规范化哈希、校验、状态分类、矩阵聚合与 Markdown |
+| `lib/registry.mjs` | `$DSH_HOME/runtime-gate/registry.json` 原子读写、插件状态匹配、收据扫描 |
+| `lib/report.mjs` | 单收据 Markdown 摘要 |
+| `lib/matrix.mjs` | 矩阵/收据文件输出与目录命名 |
+| `lib/host-status.mjs` | 已安装第三方插件发现、DSH 版本读取、状态板与计数 |
+| `lib/settings-api.mjs` | 设置 API、回环/鉴权/同源/头校验、验证任务控制器与 `autoVerify` |
+| `lib/tool.mjs` | 可选只读 `runtime_gate` 工具 |
+| `lib/cli.mjs` | 参数解析、verify/matrix/runtime 命令、输出与退出码 |
+| `lib/client.js` | 设置页 React 模块（无外部 UI 依赖，使用 DSH CSS tokens） |
+| `index.mjs` | DSH Host 入口，导出 `name`/`Config`/`inject`/`apply` |
+
+## 3. 验证管线（`verifyPlugin`）
+
+1. **解析运行时**：`resolveRuntime` 选择候选并读取 `--version`；显式指定不支持版本直接抛 `runtime-unsupported`（CLI 退出 2，不生成收据）。
+2. **打包**：在 `os.tmpdir()/dsh-plugin-runtime-gate-*/pack` 中执行 `npm pack --json --pack-destination`（本地目录）或直接读取 `.tgz`；`--installed` 使用 `createTarGz` 直接打包目录（跳过 `node_modules`/`.git`，不执行生命周期脚本），并把内存中的 tar 写回临时 `pack/` 后交给 DSH 安装器。读取 tar 内 manifest，计算 `tarballSha512`/`filesSha256`。
+3. **隔离目录**：创建 `home/`、`workspaces/`、`artifacts/`、`pack/`。所有 DSH 子进程使用 `DSH_HOME=<temp>/home`。
+4. **L1 安装**：运行 `dsh plugin --profile headless add <target.tgz>`。DSH 首次会按内置模板初始化临时 headless profile。失败输出按 `incompatible`、构建脚本阻止、普通失败分类；兼容性拒绝时 `declared.admitted=false`。bundle 包必须出现在 profile 的 `dsh.profile.bundles` 中。随后安装内存生成的 `dsh-runtime-gate-probe` 普通依赖。
+5. **Overlay**：写 `profile-overlay.yml`，`insert` 探针行 `id: runtime-gate-probe, name: 'dsh-runtime-gate-probe'`；若目标没有 `dsh.bundle`，再 `insert` 目标行 `id: runtime-gate-target, name: '<targetName>'`。卸载检查使用仅含探针的 overlay。
+6. **Mock LLM**：启动 `127.0.0.1:0` 服务器，设置脚本并运行 headless：
+   ```text
+   <dsh> --profile headless --patch <overlay> [--patch <profilePatch>] --json \
+         --permission-mode workspace-write --approval-policy never <prompt>
+   ```
+   cwd 为全新临时工作区；环境加入 `DSH_HOME`、`DEEPSEEK_BASE_URL=<mock>`、`DEEPSEEK_API_KEY=dsh-runtime-gate-mock`、`DSH_RUNTIME_GATE_OBS=<artifacts>/obs-*.json`、`NO_PROXY` 回环项。
+7. **观测**：解析 stdout NDJSON 事件（`tool_call`、`tool_result`、`final` 等）；读取探针 JSON（Hook 计数/顺序、Loader 快照、探针调用、错误）；对工作区前后做文件/目录/符号链接快照差分。
+8. **断言**：`evaluateGenericGate` 产生 L2/L3 检查；目标未激活时把 L3 标记为 `skip`（不把探针自身 loop 通过冒充目标通过）并提前结束。激活通过时再执行 L4 场景与 L5 卸载。
+9. **收据/清理**：清理临时目录（或保留），生成 `receiptDigest`；可选写入注册表。失败/异常路径通过 `finally` 关闭 Mock 服务、清理临时目录。
+
+## 4. 探针（`lib/probe.mjs`）
+
+探针是普通 Cordis Host 插件（`name = 'runtime-gate-probe'`，`inject = ['tools']`），被安装到临时 profile 后通过 overlay 激活。它：
+
+- 用 `ctx.on` 监听 7 个 Hook 并记录计数与顺序，所有 waterfall 监听器都原样 `return next()`（`llm/stream` 直接返回 `next()` 的 AsyncIterable，不 `await`）：
+  `system-prompt/assemble`、`agent/pre-step`、`llm/stream`、`tools/pre-execute`、`tools/execute`、`tools/post-execute`、`tools/result`（只读 observer）。
+- 每次记录同步写 `DSH_RUNTIME_GATE_OBS`，包含 `nodeVersion`/`platform`/`arch`、`loader` 快照（`id`、`name`、`disabled`、`state`、`missingServices`）。
+- 注册 `gate_probe` 工具：参数 `marker`，在工作区写 `gate-probe-<marker>.txt`，返回 `{ ok: true, text: 'gate probe ok' }`；输出 schema 与 render 符合 DSH 工具协议。
+- 注意：不在 `ctx.effect` 的 dispose 回调里重写 loader 快照——卸载阶段 Loader 条目已被拆除，会把有效快照覆盖为空。
+
+`state` 数值来自对 DSH `0.3.0-rc.4` 的实测（`2` 激活、`1` 等待/启动中、`3` 失败）；这是内部细节，DSH 升级需重新确认。缺服务检测使用 `Object.keys(fiber.inject).filter(name => fiber.ctx.get(name) === undefined)`。
+
+## 5. Mock LLM（`lib/mock-llm.mjs`）
+
+- 仅 `POST */v1/messages`；请求体上限 8 MiB；其它路径 404，坏 JSON 400。
+- 主请求判定：`Array.isArray(body.tools) && body.tools.length > 0`。辅助请求（无 tools，如会话标题）不消费脚本，固定返回文本。
+- SSE 帧：`message_start` → `content_block_start`（`text` 或 `tool_use`）→ `content_block_delta`（`text_delta` 或 `input_json_delta`）→ `content_block_stop` → `message_delta`（`stop_reason: end_turn|tool_use`）→ `message_stop`；每帧 `event:` 名与 `data.type` 一致。
+- 状态记录：`mainRequests`（含 tools 列表与 system 文本，用于断言）、`auxiliaryRequests`、`toolUseResponses`、`missingTools`、`unexpectedRequests`。脚本耗尽或工具不在可用列表时记录并返回纯文本，由断言判定失败。
+
+## 6. 工作区与断言细节
+
+- `snapshotDirectory` 递归记录目录（带尾 `/`）、普通文件（大小+SHA-256）、符号链接目标；`diffSnapshots` 输出 `{path, kind: added|changed|removed}` 并按路径排序。
+- `matchWorkspacePattern`：`*` → `.*`，`?` → `.`，其余正则元字符转义，整路径锚定；路径与模式都统一 `/` 并去前导 `./` 与尾 `/`。
+- 通用门禁允许的唯一变更文件是 `gate-probe-runtime-gate.txt`；场景门禁要求所有变更匹配 `expect.workspaceChanges` 中至少一个模式。
+- 场景 `toolCalls` 的 `input` 采用深子集匹配；`status: 'ok'` 要求对应 `tool_result.status === 'completed'`，`'error'` 要求 `'error'`。
+- `evaluateHookChain` 要求 7 个 Hook 计数均 ≥1；缺失即 `hook-chain-broken`。
+- `evaluateActivation`：先按精确包名或 `pkg/...` 前缀匹配 Loader 条目；无条目时若 manifest 有 `dsh.client` 返回 `inconclusive/client-only-not-covered`，否则 `entry-missing`；有未激活条目时若 `missingServices` 非空返回 `inconclusive/env-service-missing`，否则 `entry-inactive`。
+
+## 7. 收据与哈希
+
+- `stableStringify` 递归按键排序、忽略 `undefined` 对象值；`computeReceiptDigest` 删除 `receiptDigest` 后对规范 JSON 做 SHA-256。
+- `validateReceipt` 校验 schemaVersion/kind/必需字段/摘要一致性；`registry` 读取时也过滤形状不符的记录。
+- `classifyReceipt` 先判版本/平台/架构失配（`stale`），再判 `failed`/`inconclusive`，再判超龄（`aged`），最后根据是否含通过的 L4 检查与 `highestLevel` 给出 `verified-scenarios`/`verified-loop`/`boot-only`/`unverified`。
+- `buildMatrix` 以 `name|version|filesSha256` 聚合 subject；tuple key 为 `dshVersion|platform|arch|runnerVersion`，同一 tuple 保留 `startedAt` 较新的 cell；输出前移除内部 `tupleKey`。
+
+## 8. Host 插件与设置页
+
+### 8.1 挂载
+
+`index.mjs` 导出 `name = 'runtime-gate'`、`Config`（volatile schema）、`inject = []`、`apply(ctx, rawConfig)`。`apply`：
+
+- `configNow()` 每次读取 `currentConfigValue(rawConfig)` 并 `normalizeConfig`，因此保存后无需重挂载即可生效。
+- 创建 `createVerifyController`，注册 `registerSettingsWeb` 与只读工具 `registerRuntimeGateTool`。
+- 监听 `plugin-manager/changed` 以触发 `scheduleAutoVerify(1500)`；用 `ctx.effect` 注册 controller dispose；若 `autoVerify === 'on-stale'` 启动延迟 2.5 秒的检查。
+
+### 8.2 已安装插件发现（`discoverInstalledPlugins`）
+
+合并三类来源：`ctx.get('pluginManager').listBundles()`（过滤 `installed === false`）、profile `package.json` 的 `dependencies`、以及 Loader 中非官方条目。过滤 `@deepseek-ai/*`、本插件自身与探针；包名必须匹配安全正则。版本/类型来自 `profileDir/node_modules/<name>/package.json`；`active` 来自 Loader 中未 disabled 且 `state === 2` 的条目；`availableForVerify` 要求 manifest 可读且 `packageDir` 存在。
+
+### 8.3 验证任务
+
+`startVerify(name)` 重新读取状态板确认包已安装，构造 CLI 参数：`verify <packageDir> --installed --register --state-dir <stateDir> --out <reportDir> --json [--dsh <runtimeArg>]`。
+
+- Node 启动命令：普通 Node 下为 `process.execPath`；Electron 下为 `process.execPath` + `ELECTRON_RUN_AS_NODE=1`，使 CLI 能读取 `app.asar` 内的 `installAnchor` 并解析桌面运行时。
+- 环境使用 `buildCleanEnv(process.env)`，不把浏览器的任何输入放进环境。
+- 单任务：`running` 非空时返回 409；`runProcess` 的 `onChild` 暴露子进程句柄供 `cancel` 调用 `killTree`。
+- 任务完成后解析 stdout 中 CLI 输出的收据，记录 `lastRun`（verdict、highestLevel、reportDir、message），并安排下一次 `on-stale` 检查。
+
+### 8.4 API 安全
+
+`registerSettingsWeb` 通过 `ctx.inject(['webServer','connection'], ...)` 挂载；`isLoopbackHost` 接受 `localhost`、IPv4 `127.0.0.0/8`、IPv6 `::1` 与 IPv4-mapped `::ffff:127.x.x.x`；非回环直接跳过注册。处理器顺序：
+
+1. `admissionRejection`：有 `peer.principal.kind` 放行；否则调用 `connection.admit(Request)`，返回 401/403。
+2. `sameOrigin`：有 `Origin` 时要求 `host` 与请求 `Host` 相同且协议与 `webServer.protocol`（默认 `http:`）一致。
+3. 要求请求头 `X-Runtime-Gate: 1`。
+4. 仅 GET/POST；POST body 上限 256 KiB，必须为 JSON 对象；未知 action 400。
+5. 所有响应 `Cache-Control: no-store`；错误只返回脱敏后的短消息。
+
+### 8.5 客户端模块
+
+`lib/client.js` 调用 `window.__ModuleLoader__.load({ id: 'dsh-plugin-runtime-gate', factory(require) { ... } })`，只 `require('react')`，用 `React.createElement` 构建界面。`apply(ctx)`：
+
+- `ctx.locale.register('settings.runtime-gate', { zh, en })`；
+- 注册 `settings.section.icon`（id `runtime-gate`）与 `settings.section`（id `runtime-gate`，order 90，label `t('label')`）；
+- 页面状态：`data`、`draft`、`error`、`busy`、`toast`；首次加载种子化草稿；`running` 存在时每 1.5 秒静默轮询；保存/重置/验证/取消/复制命令；保存冲突 409 时重载并提示；客户端校验整数范围与长度。
+- 纯 helper 挂在 `exports.__settings` 供 Node 测试直接加载验证。
+
+## 9. 测试策略
+
+- **单元测试**（无 DSH 依赖）：`tar`、`env/process`、`mock-llm`、`config/scenario`、`runtime`、`receipt/matrix/registry`、`assertions`、`host-status/controller/API`、`client`、`cli`、`manifest`。
+- **真实集成测试**（`test/verify.integration.test.mjs`，找不到受支持 DSH 时自动 skip）：
+  - `hello` 正例复制到含中文与空格的临时路径，经 CLI 执行 `verify --full --json --out --register`，断言 L5、L4 场景、注册表、矩阵合并、用户 `DSH_HOME` 快照不变、临时目录清理；fixture 在 `apply` 中检测父进程 `FAKE_PARENT_SECRET` 是否泄漏。
+  - `--installed` 模式对已安装形态目录直接打包并验证 L4，覆盖 Host 设置页触发的实际打包路径（不依赖 npm）。
+  - `bad-hook`：监听器吞掉 `next()` → `hook-chain-broken`，最高 L2。
+  - `bad-file`：激活时在工作区写文件 → `unexpected-workspace-change`，最高 L2。
+  - `crash`：`apply` 抛错 → Loader `state === 3` → `entry-inactive`，最高 L1。
+  - `incompatible`：`engines.dsh: 0.2.2-rc.5` → 官方安装器拒绝 → `declared-incompatible`，最高 L0。
+- **打包检查**（`scripts/check-pack.mjs`）：真实 `npm pack` 后解包检查必需文件、禁止目录（`test/`、`scripts/`、`docs/` 等不进入发布物）与文本文件无 BOM。
+
+## 10. 已知设计取舍
+
+- **不导入官方内部包**：`declared` 的接纳结论来自真实 `dsh plugin add` 输出，而不是自行重实现 semver 规则；`evaluatePluginCompatibility` 的来源字段保留 `dsh-evaluator` 枚举但首版未使用。
+- **直接打包已安装目录**：Host 设置页只有已安装内容且可能没有 npm，因此用 `--installed` 直接构造 tar（跳过 `node_modules`/`.git`）；CLI 对作者目录仍使用 `npm pack` 以尊重发布白名单与 prepack。
+- **不实现构建许可自动授予**：pnpm 构建脚本被阻止时只识别为 `build-script-blocked`，避免在验证中自动放宽供应链安全策略。
+- **纯客户端插件不判 pass**：headless 无法覆盖 UI；宁可 inconclusive 也不虚报通过。
+- **`--full` 无场景时最高 L5**：L4 为可选的作者声明层；未配置场景时 `L4.scenarios` 为 skip，L5 仍可在 L3 通过后达成，矩阵以 `pass@L5` 呈现并在 checks 中明确 L4 被跳过。
+- **Host 设置页的真实桌面交互**：客户端注册约定复用现有同仓插件的 slots/locale 模式，API/控制器由单元测试覆盖；在 Electron-as-Node 下已实测从控制器的 `startVerify` → CLI（`--installed` + asar `installAnchor` 解析桌面运行时）→ 临时 profile 中 L4 通过、收据写入 `reports/`/注册表，但真实 DSH Desktop Web GUI 的浏览器点击级端到端测试仍需在安装发布前人工或后续自动化补做。
+

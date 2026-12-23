@@ -1,0 +1,3 @@
+- insert:
+    - id: gate-bad-file
+      name: "dsh-gate-bad-file"

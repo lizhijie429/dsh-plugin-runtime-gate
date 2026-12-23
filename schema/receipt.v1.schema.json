@@ -1,0 +1,433 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/lizhijie429/dsh-plugin-runtime-gate/blob/main/schema/receipt.v1.schema.json",
+  "title": "DSH Runtime Gate receipt v1",
+  "description": "Hash-bound observation of one pack -> install -> isolated headless run -> uninstall verification.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "kind",
+    "runner",
+    "subject",
+    "runtime",
+    "startedAt",
+    "durationMs",
+    "declared",
+    "verdict",
+    "highestLevel",
+    "checks",
+    "observations",
+    "warnings",
+    "summary",
+    "receiptDigest"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "kind": {
+      "const": "dsh-plugin-runtime-gate/receipt"
+    },
+    "runner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version",
+        "profile",
+        "nodeVersion"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "profile": {
+          "const": "headless"
+        },
+        "nodeVersion": {
+          "type": "string"
+        }
+      }
+    },
+    "subject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version",
+        "enginesDsh",
+        "peerRanges",
+        "tarballSha512",
+        "filesSha256",
+        "fileCount",
+        "manifestKind",
+        "sourceType",
+        "packedBy"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "enginesDsh": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "peerRanges": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "tarballSha512": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "filesSha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fileCount": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "manifestKind": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "bundle",
+              "client",
+              "plain"
+            ]
+          }
+        },
+        "sourceType": {
+          "enum": [
+            "local-dir",
+            "tarball",
+            "installed-dir"
+          ]
+        },
+        "packedBy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dshVersion",
+        "platform",
+        "arch",
+        "nodeVersion"
+      ],
+      "properties": {
+        "dshVersion": {
+          "type": "string"
+        },
+        "platform": {
+          "type": "string"
+        },
+        "arch": {
+          "type": "string"
+        },
+        "nodeVersion": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "startedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "durationMs": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "declared": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "range",
+        "peerRanges",
+        "admitted",
+        "source"
+      ],
+      "properties": {
+        "range": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "peerRanges": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "admitted": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "source": {
+          "enum": [
+            "dsh-install",
+            "dsh-evaluator",
+            null
+          ]
+        }
+      }
+    },
+    "verdict": {
+      "enum": [
+        "pass",
+        "fail",
+        "inconclusive"
+      ]
+    },
+    "highestLevel": {
+      "enum": [
+        "L0",
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5"
+      ]
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "level",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "L0",
+              "L1",
+              "L2",
+              "L3",
+              "L4",
+              "L5",
+              "META"
+            ]
+          },
+          "status": {
+            "enum": [
+              "pass",
+              "fail",
+              "inconclusive",
+              "skip"
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "observations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hookEventsSeen",
+        "hookCounts",
+        "targetEntries",
+        "probeToolCount",
+        "toolResultIsError",
+        "workspaceChanges",
+        "mockMainRequests",
+        "mockAuxiliaryRequests",
+        "scenarios"
+      ],
+      "properties": {
+        "hookEventsSeen": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hookCounts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "targetEntries": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "probeToolCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "toolResultIsError": {
+          "type": "boolean"
+        },
+        "workspaceChanges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "kind"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "added",
+                  "changed",
+                  "removed"
+                ]
+              }
+            }
+          }
+        },
+        "mockMainRequests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mockAuxiliaryRequests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "scenarios": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "status",
+              "toolCalls",
+              "workspaceChanges"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "pass",
+                  "fail"
+                ]
+              },
+              "toolCalls": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "workspaceChanges": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "checkCounts",
+        "scenarioCount",
+        "configuredScenarios"
+      ],
+      "properties": {
+        "checkCounts": {
+          "type": "object",
+          "required": [
+            "pass",
+            "fail",
+            "inconclusive",
+            "skip"
+          ],
+          "properties": {
+            "pass": {
+              "type": "integer"
+            },
+            "fail": {
+              "type": "integer"
+            },
+            "inconclusive": {
+              "type": "integer"
+            },
+            "skip": {
+              "type": "integer"
+            }
+          }
+        },
+        "scenarioCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "configuredScenarios": {
+          "type": "boolean"
+        }
+      }
+    },
+    "receiptDigest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Runtime Gate",
+    "description": "Verify packed DSH plugins in an isolated temporary profile with a local mock LLM, inspect runtime evidence and compatibility status for installed plugins. Unofficial; not a security audit."
+  }
+}

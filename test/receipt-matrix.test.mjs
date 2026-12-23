@@ -1,0 +1,141 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { MATRIX_KIND, RECEIPT_KIND, buildMatrix, classifyReceipt, computeReceiptDigest, finalizeReceipt, matrixToMarkdown, receiptSummary, stableStringify, validateReceipt } from '../lib/receipt.mjs'
+import { collectReceiptsFromPaths, readRegistry, registryPath, resolveStateDir, statusForPlugin, upsertReceipt } from '../lib/registry.mjs'
+
+function makeReceipt(overrides = {}) {
+  const base = {
+    schemaVersion: 1,
+    kind: RECEIPT_KIND,
+    runner: { name: 'dsh-plugin-runtime-gate', version: '0.1.0', profile: 'headless', nodeVersion: 'v24.16.0' },
+    subject: { name: 'demo-plugin', version: '1.0.0', enginesDsh: '^0.3.0-rc.4', tarballSha512: 'sha512-demo', filesSha256: 'sha256:abc', fileCount: 3, manifestKind: ['bundle'], sourceType: 'local-dir', packedBy: 'npm-pack' },
+    runtime: { dshVersion: '0.3.0-rc.4', platform: 'win32', arch: 'x64', nodeVersion: 'v24.22.3' },
+    startedAt: '2026-12-22T10:00:00.000Z',
+    durationMs: 1234,
+    declared: { range: '^0.3.0-rc.4', peerRanges: null, admitted: true, source: 'dsh-install' },
+    verdict: 'pass',
+    highestLevel: 'L4',
+    checks: [
+      { id: 'L1.install', level: 'L1', status: 'pass' },
+      { id: 'L2.activate', level: 'L2', status: 'pass' },
+      { id: 'L3.loop', level: 'L3', status: 'pass' },
+      { id: 'L4.scenario.a', level: 'L4', status: 'pass' },
+    ],
+    observations: { hookEventsSeen: [], hookCounts: {}, targetEntries: [], probeToolCount: 1, toolResultIsError: false, workspaceChanges: [], mockMainRequests: 2, mockAuxiliaryRequests: 0, scenarios: [] },
+    warnings: [],
+  }
+  return finalizeReceipt({ ...base, ...overrides })
+}
+
+test('receipt: canonical stringify, digest stability and validation', () => {
+  assert.equal(stableStringify({ b: 1, a: { d: 2, c: 3 } }), '{"a":{"c":3,"d":2},"b":1}')
+  const receipt = makeReceipt()
+  assert.equal(receipt.receiptDigest, computeReceiptDigest(receipt))
+  assert.equal(receipt.receiptDigest, makeReceipt().receiptDigest, 'same content must produce the same digest')
+  assert.deepEqual(validateReceipt(receipt), { ok: true, errors: [] })
+  const tampered = { ...receipt, verdict: 'fail' }
+  assert.equal(validateReceipt(tampered).ok, false)
+  assert.ok(validateReceipt(tampered).errors.some(message => /digest/i.test(message)))
+  assert.equal(validateReceipt({ ...receipt, schemaVersion: 2 }).ok, false)
+  assert.equal(receiptSummary(receipt).checkCounts.pass, 4)
+})
+
+test('receipt: staleness classification covers verified, aged, failed, inconclusive and stale', () => {
+  const now = Date.parse('2026-12-23T10:00:00.000Z')
+  const receipt = makeReceipt()
+  assert.equal(classifyReceipt(receipt, { currentDshVersion: '0.3.0-rc.4', installedVersion: '1.0.0', platform: 'win32', arch: 'x64', maxAgeDays: 7, now }).state, 'verified-scenarios')
+  assert.equal(classifyReceipt(makeReceipt({ checks: [{ id: 'L3.loop', level: 'L3', status: 'pass' }], highestLevel: 'L3' }), { now }).state, 'verified-loop')
+  assert.equal(classifyReceipt(makeReceipt({ checks: [{ id: 'L1.install', level: 'L1', status: 'pass' }], highestLevel: 'L1' }), { now }).state, 'boot-only')
+  assert.equal(classifyReceipt(receipt, { currentDshVersion: '0.3.1', now }).state, 'stale')
+  assert.deepEqual(classifyReceipt(receipt, { installedVersion: '2.0.0', now }).reasons, ['plugin-version-changed'])
+  assert.deepEqual(classifyReceipt(receipt, { platform: 'linux', arch: 'arm64', now }).reasons, ['platform-mismatch', 'arch-mismatch'])
+  assert.equal(classifyReceipt(receipt, { now: Date.parse('2027-01-05T10:00:00.000Z'), maxAgeDays: 7 }).state, 'aged')
+  assert.equal(classifyReceipt(makeReceipt({ verdict: 'fail', highestLevel: 'L0' }), { now }).state, 'failed')
+  assert.equal(classifyReceipt(makeReceipt({ verdict: 'inconclusive', highestLevel: 'L1' }), { now }).state, 'inconclusive')
+})
+
+test('matrix: groups by subject, dedupes tuple by latest time and renders markdown', () => {
+  const older = makeReceipt({ startedAt: '2026-12-20T10:00:00.000Z', verdict: 'fail', highestLevel: 'L1' })
+  const newer = makeReceipt({ startedAt: '2026-12-22T10:00:00.000Z' })
+  const other = makeReceipt({ runtime: { dshVersion: '0.3.1', platform: 'win32', arch: 'x64', nodeVersion: 'v24.22.3' }, startedAt: '2026-12-22T11:00:00.000Z' })
+  const matrix = buildMatrix([older, newer, other], { generatedAt: '2026-12-23T00:00:00.000Z' })
+  assert.equal(matrix.kind, MATRIX_KIND)
+  assert.equal(matrix.subjects.length, 1)
+  assert.equal(matrix.subjects[0].cells.length, 2)
+  const rc4 = matrix.subjects[0].cells.find(cell => cell.dshVersion === '0.3.0-rc.4')
+  assert.equal(rc4.verdict, 'pass')
+  assert.equal(rc4.receiptDigest, newer.receiptDigest)
+  assert.ok(!('tupleKey' in rc4))
+  const markdown = matrixToMarkdown(matrix)
+  assert.match(markdown, /demo-plugin@1\.0\.0/)
+  assert.match(markdown, /pass@L4/)
+  assert.match(markdown, /0\.3\.1/)
+})
+
+test('registry: state dir resolution, upsert replacement, cap and tolerant reads', () => {
+  assert.equal(resolveStateDir({ DSH_HOME: 'C:\\dsh-home' }), path.join(path.resolve('C:\\dsh-home'), 'runtime-gate'))
+  assert.equal(resolveStateDir({ DSH_HOME: '   ' }), path.join(os.homedir(), '.dsh', 'runtime-gate'))
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'runtime-gate-registry-'))
+  try {
+    const first = makeReceipt({ startedAt: '2026-12-20T10:00:00.000Z' })
+    const second = makeReceipt({ subject: { ...first.subject, name: 'other-plugin' }, startedAt: '2026-12-21T10:00:00.000Z' })
+    const replacement = makeReceipt({ startedAt: '2026-12-22T10:00:00.000Z' })
+    upsertReceipt(stateDir, first)
+    upsertReceipt(stateDir, second)
+    upsertReceipt(stateDir, replacement)
+    const registry = readRegistry(stateDir)
+    assert.equal(registry.receipts.length, 2, 'same tuple replaces the earlier receipt')
+    assert.equal(registry.receipts[0].receiptDigest, replacement.receiptDigest)
+    upsertReceipt(stateDir, makeReceipt({ startedAt: '2026-12-23T10:00:00.000Z', subject: { ...first.subject, name: 'third-plugin' } }), { keepHistory: 2 })
+    assert.equal(readRegistry(stateDir).receipts.length, 2)
+    fs.writeFileSync(registryPath(stateDir), '{broken')
+    const broken = readRegistry(stateDir)
+    assert.equal(broken.receipts.length, 0)
+    assert.equal(broken.warnings.length, 1)
+  } finally {
+    fs.rmSync(stateDir, { recursive: true, force: true })
+  }
+})
+
+test('registry: statusForPlugin matches exact runtime tuple and detects staleness', () => {
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'runtime-gate-status-'))
+  try {
+    const receipt = makeReceipt()
+    upsertReceipt(stateDir, receipt)
+    const exact = statusForPlugin(stateDir, 'demo-plugin', { currentDshVersion: '0.3.0-rc.4', installedVersion: '1.0.0', platform: 'win32', arch: 'x64', maxAgeDays: 7, now: Date.parse('2026-12-23T10:00:00.000Z') })
+    assert.equal(exact.state, 'verified-scenarios')
+    assert.equal(exact.receiptCount, 1)
+    assert.equal(exact.latest.receiptDigest, receipt.receiptDigest)
+    const stale = statusForPlugin(stateDir, 'demo-plugin', { currentDshVersion: '0.3.1', installedVersion: '1.0.0', platform: 'win32', arch: 'x64', maxAgeDays: 7, now: Date.parse('2026-12-23T10:00:00.000Z') })
+    assert.equal(stale.state, 'stale')
+    assert.ok(stale.reasons.includes('dsh-version-changed'))
+    const none = statusForPlugin(stateDir, 'missing-plugin', {})
+    assert.equal(none.state, 'unverified')
+    assert.deepEqual(none.reasons, ['no-receipt'])
+  } finally {
+    fs.rmSync(stateDir, { recursive: true, force: true })
+  }
+})
+
+test('registry: collectReceiptsFromPaths scans directories, dedupes and ignores non-receipts', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runtime-gate-collect-'))
+  try {
+    const receipt = makeReceipt()
+    fs.mkdirSync(path.join(dir, 'nested'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'nested', 'receipt.json'), JSON.stringify(receipt))
+    fs.writeFileSync(path.join(dir, 'duplicate.json'), JSON.stringify(receipt))
+    fs.writeFileSync(path.join(dir, 'other.json'), JSON.stringify({ kind: 'something-else' }))
+    fs.writeFileSync(path.join(dir, 'broken.json'), '{nope')
+    const collected = collectReceiptsFromPaths([dir])
+    assert.equal(collected.receipts.length, 1)
+    assert.equal(collected.receipts[0].receiptDigest, receipt.receiptDigest)
+    assert.equal(collected.warnings.length, 0)
+    assert.equal(collectReceiptsFromPaths([path.join(dir, 'empty-missing')]).warnings.length, 1)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+

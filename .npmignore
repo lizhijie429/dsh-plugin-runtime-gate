@@ -1,0 +1,27 @@
+# `files` in package.json is the publish whitelist; this is a second line of defense.
+test/
+scripts/
+docs/
+.github/
+.gitignore
+.gitattributes
+.editorconfig
+.nvmrc
+state/
+tmp/
+runtime-gate-out/
+*.log
+*.tgz
+*.tar.gz
+.dsh/
+.npmrc
+.env
+.env.*
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+Desktop.ini
+coverage/
+node_modules/

@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "timeoutSec": 120,
+  "scenarios": [
+    {
+      "name": "hello tool greeting",
+      "prompt": "Call the hello tool for Ada, then reply Done.",
+      "llm": [
+        {
+          "tool": "hello",
+          "input": {
+            "name": "Ada"
+          }
+        },
+        {
+          "text": "Done."
+        }
+      ],
+      "expect": {
+        "toolsAvailable": [
+          "hello",
+          "gate_probe"
+        ],
+        "toolCalls": [
+          {
+            "name": "hello",
+            "status": "ok",
+            "input": {
+              "name": "Ada"
+            }
+          }
+        ],
+        "toolResultContains": "Hello, Ada",
+        "finalTextContains": "Done.",
+        "workspaceChanges": [],
+        "exitCode": 0
+      }
+    }
+  ]
+}

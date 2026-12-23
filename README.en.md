@@ -1,0 +1,206 @@
+# dsh-plugin-runtime-gate
+
+Runtime verification gate and compatibility matrix for DSH plugins. It installs your plugin into an **isolated temporary DSH profile**, boots the real headless agent loop with a loopback mock LLM, checks hook pass-through, activation, tool round-trips and workspace side effects, then emits **hash-bound receipts** and a **compatibility matrix**. A companion DSH Host plugin adds a graphical settings page for installed third-party plugins.
+
+> **Unofficial**: community tool, not endorsed by DeepSeek, not a security audit and not a sandbox. Verification executes plugin code with your current user permissions inside a temporary `DSH_HOME`. L4 scenarios are author-declared; pure client UI behavior is not covered by the headless gate.
+
+## What it does
+
+- Packs a local plugin with real `npm pack` (or reads a `.tgz` / installed directory) and installs it with the real `dsh plugin --profile headless add` command, letting the official installer evaluate `engines.dsh` and select bundles.
+- Runs a real `--profile headless` agent loop against a loopback-only Mock LLM speaking DeepSeek/Anthropic Messages SSE (no API key needed).
+- Uses an internal probe plugin to observe all 7 core hooks, a `gate_probe` tool round-trip, loader activation state and workspace changes.
+- Supports author-declared L4 scenarios in `dsh-plugin-runtime-gate.config.json`: scripted tool/text turns with assertions on offered tools, tool calls and inputs, tool results, system prompt fragments, workspace globs, exit code and final text.
+- `--full` adds L5: `dsh plugin remove` must leave the profile bootable and the target loader entry absent.
+- Writes `receipt.json` / `summary.md` per run and `matrix.json` / `matrix.md` across runtimes; optionally updates `$DSH_HOME/runtime-gate/registry.json`.
+- The DSH settings section **Runtime Gate** (`运行时门禁`) shows installed third-party plugins, status/staleness, latest evidence and explicit re-verify / copy-command actions.
+
+## What it does not do
+
+- No security audit, sandbox, real-model evaluation or UI rendering.
+- Pure client plugins become `inconclusive / client-only-not-covered`, not pass.
+- It never installs, enables, removes or edits plugins in your user profile; explicit verification runs only in a temporary `DSH_HOME`.
+- It does not bypass DSH compatibility checks or manage `allow-version` exemptions.
+
+## Requirements
+
+- DSH `^0.3.0-rc.4` (verified against `0.3.0-rc.4`). Older versions such as `0.2.2-rc.5` are filtered out.
+- CLI runtime Node.js `>=24.9`. Note DSH `0.3.0-rc.4` itself requires Node `^24.22.3 || >=26.13.1`; the bundled DeepSeek Harness Desktop runtime satisfies that.
+- Local directory packing needs `npm`. DSH Desktop CLI provides its own pnpm; npm-installed DSH needs `pnpm` on `PATH` for `plugin add`.
+
+## Install
+
+```bash
+# As a DSH bundle with settings page
+dsh plugin add dsh-plugin-runtime-gate
+
+# CLI only
+npx dsh-plugin-runtime-gate --help
+```
+
+Host defaults (`cordis.patch.yml`): `enabled: true`, `maxAgeDays: 7`, `autoVerify: 'off'`, `runtimePath: ''`, `keepHistory: 50`. `autoVerify: 'on-stale'` only re-verifies plugins that already have a receipt and became stale after a DSH/plugin version change.
+
+## Quick start
+
+```bash
+# L0-L3 (L4 automatically when the plugin root contains dsh-plugin-runtime-gate.config.json)
+npx dsh-plugin-runtime-gate verify ./my-plugin --out runtime-gate-out
+
+# With L5 uninstall, JSON receipt and local registry
+npx dsh-plugin-runtime-gate verify ./my-plugin --full --json --register --out runtime-gate-out
+
+# Explicit desktop runtime (Windows example)
+npx dsh-plugin-runtime-gate verify ./my-plugin --dsh "D:\Program Files\DeepSeek Harness\DeepSeek Harness.exe" --full
+
+# Inspect auto-detected runtime
+npx dsh-plugin-runtime-gate runtime --json
+
+# Verify across multiple runtimes or merge existing receipts
+npx dsh-plugin-runtime-gate matrix ./my-plugin --dsh <runtime-A> --dsh <runtime-B> --full --out matrix-out
+npx dsh-plugin-runtime-gate matrix --merge runtime-gate-out --merge other-out --out matrix-out
+```
+
+## CLI reference
+
+Commands: `verify [plugin]`, `matrix [plugin]`, `runtime`, `help`.
+
+| Option | Meaning |
+|---|---|
+| `--dsh <spec>` | DSH package dir, `lib/bin.js`, `package.json`, desktop executable or exact version; repeatable for `matrix` |
+| `--config <file>` | L4 scenario config (default `<plugin>/dsh-plugin-runtime-gate.config.json`) |
+| `--out <dir>` | Write receipt/summary or matrix artifacts (and per-cell receipts for new matrix runs) |
+| `--json` | Machine-readable JSON on stdout; progress stays on stderr |
+| `--full` | Include L5 clean-uninstall check |
+| `--installed` | Pack an already-installed directory directly without lifecycle scripts (used by Host settings page) |
+| `--ignore-scripts` | Pass `--ignore-scripts` to `npm pack` |
+| `--keep-temp` | Keep the temporary DSH home/workspaces and print their path |
+| `--timeout <seconds>` | Per-command / per-run timeout (default 180) |
+| `--register` | Upsert the receipt into `$DSH_HOME/runtime-gate/registry.json` |
+| `--state-dir <dir>` | Override registry state directory |
+| `--keep-history <n>` | Maximum registry receipts (default 50) |
+| `--merge <path>` | (`matrix`) Merge receipts from files/directories; repeatable |
+| `--quiet` | Suppress human-readable summary |
+
+Exit codes: `0` pass, `1` fail, `2` usage/runtime/setup error, `3` inconclusive.
+
+## Runtime resolution
+
+Explicit `--dsh` wins, then `DSH_RUNTIME_PATH` / `DSH_INSTALL_DIR`, otherwise auto-detect from: project/plugin ancestors (`node_modules/@deepseek-ai/dsh`), common DeepSeek Harness Desktop locations, and `PATH` shims (`dsh` / `dsh.cmd`, recognizing both desktop wrappers and npm `lib/bin.js` installs). Each candidate is probed with `--version`; unsupported versions are filtered out and the highest supported semver is selected. Desktop runtimes are invoked as `DeepSeek Harness.exe --expose-internals <dsh-desktop-host/lib/cli.js>` with `ELECTRON_RUN_AS_NODE=1`, without a shell.
+
+## Verification levels
+
+| Level | Meaning |
+|---|---|
+| L0 | Packed manifest read; declared range recorded |
+| L1 | Real `dsh plugin add` succeeded; bundle selected; probe package installed |
+| L2 | Probe observed the target loader entry active (`state === 2`, not disabled) |
+| L3 | Real headless loop completed; all 7 core hooks passed through; `gate_probe` round-trip exactly once; only the expected marker file changed; no runtime errors |
+| L4 | Every author-declared scenario and assertion passed |
+| L5 | After `dsh plugin remove`, profile manifest no longer references the target; headless profile still boots and target entry is absent |
+
+Verdict: any `fail` → `fail`; else any `inconclusive` → `inconclusive`; else `pass`. `highestLevel` only advances sequentially: a failed L2 does not claim L3 loop success, and failed L3 does not claim L4/L5.
+
+Activation classification: no entry + client-only manifest → `inconclusive/client-only-not-covered`; waiting for missing services → `inconclusive/env-service-missing`; disabled/failed state → `fail/entry-inactive`; no entry → `fail/entry-missing`.
+
+## L4 scenario configuration
+
+Place `dsh-plugin-runtime-gate.config.json` at the plugin root (or pass `--config`). Schema: `schema/scenario.v1.schema.json`; example: `examples/dsh-plugin-runtime-gate.config.json`.
+
+```json
+{
+  "schemaVersion": 1,
+  "timeoutSec": 120,
+  "scenarios": [{
+    "name": "hello tool greeting",
+    "prompt": "Call the hello tool for Ada, then reply Done.",
+    "llm": [
+      { "tool": "hello", "input": { "name": "Ada" } },
+      { "text": "Done." }
+    ],
+    "expect": {
+      "toolsAvailable": ["hello", "gate_probe"],
+      "toolCalls": [{ "name": "hello", "status": "ok", "input": { "name": "Ada" } }],
+      "toolResultContains": "Hello, Ada",
+      "systemPromptContains": ["..."],
+      "workspaceChanges": ["out/*.txt"],
+      "exitCode": 0,
+      "finalTextContains": "Done."
+    }
+  }]
+}
+```
+
+- Up to 20 uniquely named scenarios; each `llm` script has 1–50 steps, each step exactly one of `{ tool, input? }` or `{ text }`.
+- Optional `profilePatch` resolves relative to the config file and must exist; it is passed as an extra `--patch` for scenario runs.
+- Main-agent requests (with `tools`) consume script steps. Auxiliary no-tools requests (e.g. session title) always get plain text and do not consume steps.
+- `expect` keys: `toolsAvailable`, `toolCalls` (input subset match + result status), `toolResultContains`, `systemPromptContains`, `workspaceChanges` (all observed changes must match a listed `*`/`?` glob), `exitCode`, `finalTextContains`.
+- All 7 hooks must also be observed during each scenario run.
+
+## Receipts, registry and matrix
+
+A receipt (`schema/receipt.v1.schema.json`, kind `dsh-plugin-runtime-gate/receipt`) contains runner, subject (`enginesDsh`, `tarballSha512`, `filesSha256`, `fileCount`, kinds), runtime tuple, declared range/admission, verdict, highest level, checks, compact observations, warnings and `receiptDigest`. `filesSha256` is deterministic over sorted relative paths/content hashes; `tarballSha512` is SRI over the exact installed tarball bytes; `receiptDigest` is SHA-256 over canonicalized receipt content excluding itself. Receipts contain no absolute paths, environment values or full system prompts.
+
+Local registry: `$DSH_HOME/runtime-gate/registry.json` (`schemaVersion: 1`, `receipts` deduped by plugin artifact + runtime tuple + runner version, newest `keepHistory`). Corrupt files are ignored with warnings.
+
+UI/status classification: `verified-scenarios`, `verified-loop`, `boot-only`, `stale` (DSH/plugin version, platform or arch mismatch), `aged` (older than `maxAgeDays`), `failed`, `inconclusive`, `unverified`.
+
+`matrix.json` (`schema/matrix.v1.schema.json`) groups receipts by plugin name+version+filesSha256 into subjects; each `(dshVersion, platform, arch, runnerVersion)` tuple keeps its newest receipt as one cell. `declaredAdmitted` (installer accepted) and `verdict`/`highestLevel` (observed evidence) stay separate.
+
+## DSH Host settings page
+
+The bundle inserts row `runtime-gate` (`dsh-plugin-runtime-gate`). The web client registers `settings.section` (id `runtime-gate`, order 90) and `settings.section.icon`, localized in `zh`/`en` under `settings.runtime-gate`.
+
+- Overview counts, current DSH version and registry receipt count.
+- Settings editor for `enabled`, `maxAgeDays`, `autoVerify`, `runtimePath`, `keepHistory` with save/reset/discard, conflict detection and validation.
+- Installed third-party plugin rows with status badge, staleness reasons, latest evidence summary and receipt count.
+- Re-verify runs the same CLI against the discovered installed package dir in a temporary DSH_HOME; one job at a time, status polling, cancel request. Package names are validated and must already be in the discovered list.
+- Copy command action for running the equivalent CLI verification manually.
+- Optional read-only `runtime_gate` tool (`status`/`list`) when the tools service is available.
+
+### Protected settings API
+
+`/runtime-gate/api` is registered only when `webServer.host` is loopback, with `auth: 'required'`, custom `X-Runtime-Gate: 1` header, same-origin check for `Origin`, and `Cache-Control: no-store`.
+
+- `GET`: status board (`plugins`, `summary`, `config`, `defaults`, `fields`, `runtime`, `running`, `lastRun`).
+- `POST { action: 'save-config', values, base }`: conflict-checked update via `ctx.fiber.entry` + `configEditor.edit` (501 when no editor).
+- `POST { action: 'reset-config' }`: restore inherited/default config.
+- `POST { action: 'verify', name }`: start one explicit verification job (409 when busy, 404 when not installed).
+- `POST { action: 'cancel' }`: request cancellation of the running job.
+
+`autoVerify: 'on-stale'` schedules a check after mount and after `plugin-manager/changed`; it only picks installed plugins with an existing receipt whose status is `stale`, at most one job at a time. It never runs unknown or never-verified plugins.
+
+## Security and privacy
+
+- Plugin-under-test runs with a positive-allowlist environment: system essentials, PATH, locale and proxy variables survive; anything token/secret/password/key/auth/cookie/session-like and CI-injected variables (`ACTIONS_*`, `GITHUB_*`, `RUNNER_*`, etc.) are dropped, then only temporary `DSH_HOME`, loopback mock URL and a fake key are added.
+- User profiles are not read or written. Verification uses a fresh temp home, temp workspaces and cleans up by default (`--keep-temp` keeps it for inspection).
+- Child processes have timeouts and tree termination (Windows `taskkill /T /F`, POSIX process groups).
+- Mock LLM binds `127.0.0.1` ephemeral port only; `NO_PROXY` includes loopback to avoid proxy interception.
+- Receipts/logs omit absolute paths, environment values and full prompts; common token shapes are redacted and diagnostics truncated.
+- **Not a sandbox**: plugin code still runs with the current user's privileges and can access files/network/environment. Treat verification as evidence, not a security clearance.
+
+## Failure codes
+
+`pack-failed`, `install-failed`, `install-timeout`, `declared-incompatible`, `build-script-blocked`, `bundle-not-selected`, `unsupported-platform`, `probe-install-failed`, `probe-observations-missing`, `entry-missing`, `entry-inactive`, `client-only-not-covered`, `env-service-missing`, `loop-timeout`, `loop-failed`, `probe-tool-not-called`, `probe-tool-error`, `probe-tool-assertion-failed`, `unexpected-model-request`, `hook-chain-broken`, `unexpected-workspace-change`, `probe-marker-missing`, `unhandled-rejection`, `scenario-config-invalid`, `scenario-assertion-failed`, `scenario-tool-missing`, `uninstall-failed`, `cleanup-failed`, `runtime-unavailable`, `runtime-unsupported`, `usage-error`, `internal-error`.
+
+## Limitations
+
+- Mock LLM does not test real model quality, prompts or network tools.
+- Headless mode does not render or exercise the web client UI; DSH rc client APIs may change.
+- Probe depends on empirically observed rc hook signatures and loader state semantics (`state === 2` active) and must be updated if DSH changes them.
+- L4 scenarios cover only what the author declares; tool-call inputs are subset-matched and workspace globs are permissive by declaration.
+- Environment-specific build policies or transient Windows `EPERM` spawns may fail a run; plugin add/remove is retried once on transient `EPERM/EBUSY/EAGAIN/ETXTBSY`. `build-script-blocked` is reported, not auto-authorized in v0.1.
+
+## Development
+
+```bash
+cd dsh-plugin-runtime-gate
+npm test            # unit + real-DSH integration (auto-skips when no supported DSH is found)
+npm run pack:check  # real npm pack and tarball/content checks
+npm run verify      # both
+```
+
+Integration tests use fixtures under `test/fixtures/` (`hello`, `--installed` direct-pack mode, `bad-hook`, `bad-file`, `crash`, `incompatible`) and isolated temp homes; they assert the fake user `DSH_HOME` is unchanged and temp dirs are removed. See `docs/DETAIL.md` for architecture.
+
+## License
+
+MIT. Vendored files under `vendor/` retain their upstream MIT notices.
+

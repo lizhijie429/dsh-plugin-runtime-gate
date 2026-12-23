@@ -1,0 +1,91 @@
+{
+  "name": "dsh-plugin-runtime-gate",
+  "version": "0.1.0",
+  "description": "DSH runtime verification gate and compatibility matrix: verify packed plugins in an isolated headless DSH profile with a local mock LLM, check hook pass-through, tool round-trips and declared scenarios, emit hash-bound receipts, and inspect verification status in a graphical settings page.",
+  "type": "module",
+  "sideEffects": [
+    "./lib/client.js"
+  ],
+  "main": "index.mjs",
+  "bin": {
+    "dsh-plugin-runtime-gate": "./bin/dsh-plugin-runtime-gate.mjs"
+  },
+  "exports": {
+    ".": "./index.mjs",
+    "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./assets/icon.svg",
+    "./package.json": "./package.json",
+    "./schema/*": "./schema/*"
+  },
+  "files": [
+    "index.mjs",
+    "bin",
+    "lib",
+    "vendor",
+    "locale/*.json",
+    "assets",
+    "schema",
+    "examples",
+    "cordis.patch.yml",
+    "README.md",
+    "README.en.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24.9",
+    "dsh": "^0.3.0-rc.4"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "pack:check": "node scripts/check-pack.mjs",
+    "verify": "npm run test && npm run pack:check",
+    "prepublishOnly": "npm run verify"
+  },
+  "icon": "./assets/icon.svg",
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "dsh-bundle",
+    "deepseek-harness",
+    "runtime",
+    "verification",
+    "compatibility",
+    "matrix",
+    "mock-llm",
+    "ci",
+    "gate"
+  ],
+  "license": "MIT",
+  "author": {
+    "name": "lizhijie429",
+    "url": "https://github.com/lizhijie429"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lizhijie429/dsh-plugin-runtime-gate.git"
+  },
+  "homepage": "https://github.com/lizhijie429/dsh-plugin-runtime-gate#readme",
+  "bugs": {
+    "url": "https://github.com/lizhijie429/dsh-plugin-runtime-gate/issues"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "dsh-gate-hello",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "index.mjs",
+  "files": [
+    "index.mjs",
+    "cordis.patch.yml",
+    "dsh-plugin-runtime-gate.config.json"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.4",
+    "node": ">=24.9"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

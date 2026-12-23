@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/lizhijie429/dsh-plugin-runtime-gate/blob/main/schema/matrix.v1.schema.json",
+  "title": "DSH Runtime Gate compatibility matrix v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "kind",
+    "generatedAt",
+    "subjects"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "kind": {
+      "const": "dsh-plugin-runtime-gate/matrix"
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "subjects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "version",
+          "tarballSha512",
+          "filesSha256",
+          "cells"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "tarballSha512": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "filesSha256": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cells": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "dshVersion",
+                "platform",
+                "arch",
+                "nodeVersion",
+                "runnerVersion",
+                "declaredAdmitted",
+                "verdict",
+                "highestLevel",
+                "verifiedAt",
+                "receiptDigest"
+              ],
+              "properties": {
+                "dshVersion": {
+                  "type": "string"
+                },
+                "platform": {
+                  "type": "string"
+                },
+                "arch": {
+                  "type": "string"
+                },
+                "nodeVersion": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "runnerVersion": {
+                  "type": "string"
+                },
+                "declaredAdmitted": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "verdict": {
+                  "enum": [
+                    "pass",
+                    "fail",
+                    "inconclusive"
+                  ]
+                },
+                "highestLevel": {
+                  "enum": [
+                    "L0",
+                    "L1",
+                    "L2",
+                    "L3",
+                    "L4",
+                    "L5"
+                  ]
+                },
+                "verifiedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "receiptDigest": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
