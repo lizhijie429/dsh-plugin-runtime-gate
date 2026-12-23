@@ -4,6 +4,7 @@
 
 - **Trusted publishing & CI**: add `.github/workflows/publish.yml` for npm Trusted Publishing over GitHub Actions OIDC (npm 11, Node 24, `npm run verify`, tag/version check, skip already-published versions, `npm publish --provenance --access public`) and `.github/workflows/test.yml` for `npm test` + `pack:check` on Ubuntu/Windows Node 24; document the Trusted Publisher setup and release steps in `README.md` / `README.en.md` and `docs/DETAIL.md`.
 - **Packaging & tests**: `pack:check` rejects `.github/` in the npm tarball; manifest tests assert the workflow release contract; the `prependPath` unit test is platform-aware so Ubuntu CI passes.
+- **Runtime locator fix**: desktop runtime candidates now require the executable file to exist, so POSIX desktop shims select the actual `DeepSeek Harness` binary instead of a nonexistent lowercase candidate.
 
 ## 0.1.0
 

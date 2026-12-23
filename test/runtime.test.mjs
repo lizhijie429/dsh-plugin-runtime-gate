@@ -107,6 +107,11 @@ test('runtime: classifies DeepSeek Harness desktop exe and resources/runtime shi
     const desktopFromDirAsar = describeRuntimePath(exe2)
     assert.equal(desktopFromDirAsar.kind, 'desktop')
     assert.equal(desktopFromDirAsar.env.ELECTRON_RUN_AS_NODE, '1')
+
+    // A desktop candidate needs the executable itself, not only resources/app.asar.
+    const missingExe = path.join(root, 'Missing Exe')
+    fs.mkdirSync(path.join(missingExe, 'resources', 'app.asar'), { recursive: true })
+    assert.equal(describeRuntimePath(path.join(missingExe, 'resources')), undefined)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
