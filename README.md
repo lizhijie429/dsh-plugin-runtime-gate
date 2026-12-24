@@ -45,7 +45,8 @@ verify <plugin>
 桌面端：**插件页 → 添加插件**，输入 `dsh-plugin-runtime-gate`；Web / headless / 自建 profile：
 
 ```powershell
-dsh plugin add dsh-plugin-runtime-gate
+dsh plugin --profile web add dsh-plugin-runtime-gate
+# 等价的简洁形式：dsh plugin add dsh-plugin-runtime-gate
 ```
 
 仅使用 CLI：`npx dsh-plugin-runtime-gate --help`。安装为 DSH 插件后，打开 **设置 → 运行时门禁** 使用设置页。
@@ -173,6 +174,12 @@ DSH 设置页（**设置 → 运行时门禁**）可修改：
 - `npm run verify`：测试 + 真实 `npm pack` 发布物检查。
 - 发布：推送与 `package.json` 版本一致的 `v*` tag，由 `.github/workflows/publish.yml` 通过 npm Trusted Publishing（OIDC）自动验证并发布；发布门禁会安装 DSH 并运行真实集成测试。
 - 架构与实现细节见 [`docs/DETAIL.md`](docs/DETAIL.md)。
+
+## 插件市场与社区收录
+
+- 统一插件市场索引（format 1）：<https://lizhijie429.github.io/dsh-plugins/index.json>。在 DSH **插件 → 实验性插件 → 开启「自定义插件市场」→ 发现 → 添加索引源**，粘贴该地址即可订阅本作者的四个插件。
+- 版本与安装包以 npm `dsh-plugin-runtime-gate` 的已发布版本为准。
+- 本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。
 
 ## License
 

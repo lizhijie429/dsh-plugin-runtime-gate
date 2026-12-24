@@ -36,8 +36,9 @@ Runtime verification gate and compatibility matrix for DSH plugins. It installs 
 ## Install
 
 ```bash
-# As a DSH bundle with settings page
-dsh plugin add dsh-plugin-runtime-gate
+# As a DSH bundle with settings page (recommended)
+dsh plugin --profile web add dsh-plugin-runtime-gate
+# Equivalent short form: dsh plugin add dsh-plugin-runtime-gate
 
 # CLI only
 npx dsh-plugin-runtime-gate --help
@@ -282,6 +283,12 @@ git push origin main --tags                         # triggers publish.yml
 ### CI
 
 `.github/workflows/test.yml` runs `npm test` and `npm run pack:check` on Node.js 24 on `ubuntu-latest` and `windows-latest` for pushes, pull requests and manual runs. On Ubuntu it installs `@deepseek-ai/dsh@0.3.0-rc.5` + `pnpm@11` first so the real-DSH integration tests actually run; the Windows job still runs unit tests and `pack:check` (integration auto-skips without a DSH runtime there). The package has zero runtime npm dependencies and vendors its required copies under `vendor/`. `pack:check` verifies the publish whitelist, required files and BOM-free text, and rejects `.github/`, `test/`, `scripts/`, `docs/`, `tmp/` and other non-release content from the tarball.
+
+## Plugin market and community listings
+
+- Unified plugin-market index (format 1): <https://lizhijie429.github.io/dsh-plugins/index.json>. In DSH open **Plugins → Experimental plugins → enable Custom plugin market → Discover → Add index source** and paste the URL to subscribe to all four plugins by lizhijie429.
+- Versions and install artifacts follow the published npm package `dsh-plugin-runtime-gate`.
+- This project authorizes [DSH Plugin](https://dsh-plugin.org/) to list this repository and display its plugin information.
 
 ## License
 
