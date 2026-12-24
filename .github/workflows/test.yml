@@ -25,9 +25,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      # No install step: the plugin has zero runtime npm dependencies and ships the
-      # vendored schemastery/cosmokit copies in the repository. Real-DSH integration
-      # tests auto-skip when no supported DSH runtime is installed on the runner.
+      # The plugin has zero runtime npm dependencies and ships vendored copies.
+      # Ubuntu installs the exact DSH runtime so the real-DSH integration tests run
+      # in CI; Windows still runs unit tests plus pack:check (integration auto-skips
+      # when no supported DSH runtime is present).
+      - name: Install DSH runtime for real integration tests (Ubuntu)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: npm install --global @deepseek-ai/dsh@0.3.0-rc.5 pnpm@11
       - name: Run unit and integration tests
         run: npm test
       - name: Validate the packed file list

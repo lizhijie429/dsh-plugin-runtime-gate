@@ -1,0 +1,168 @@
+name: 'DSH Runtime Gate'
+description: 'Verify a DSH plugin artifact in an isolated headless DSH profile with a loopback mock LLM and emit a hash-bound receipt.'
+author: 'lizhijie429'
+branding:
+  icon: 'shield'
+  color: 'blue'
+inputs:
+  plugin-path:
+    description: 'Plugin directory or prebuilt .tgz to verify.'
+    required: false
+    default: '.'
+  dsh-version:
+    description: 'Exact DSH version installed globally for the verification run.'
+    required: false
+    default: '0.3.0-rc.5'
+  node-version:
+    description: 'Node.js version (must satisfy DSH engines, >=24.22.3).'
+    required: false
+    default: '24'
+  pnpm-version:
+    description: 'pnpm major installed for DSH plugin management.'
+    required: false
+    default: '11'
+  full:
+    description: 'Run the L5 clean-uninstall check (true/false).'
+    required: false
+    default: 'true'
+  config:
+    description: 'Explicit L4 scenario config path; by default the plugin config on disk or inside the tarball is used.'
+    required: false
+    default: ''
+  allow-version:
+    description: 'Grant DSH exact-version exemption inside the temporary profile only (true/false).'
+    required: false
+    default: 'false'
+  upgrade-from:
+    description: 'Previous artifact (.tgz or directory) installed first for upgrade verification.'
+    required: false
+    default: ''
+  companions:
+    description: 'Companion plugin paths installed into the same temporary profile, one per line.'
+    required: false
+    default: ''
+  expect-tarball-sha512:
+    description: 'Expected packed tarball SHA-512 SRI; fails at L0 on mismatch.'
+    required: false
+    default: ''
+  expect-files-sha256:
+    description: 'Expected packed files SHA-256 digest; fails at L0 on mismatch.'
+    required: false
+    default: ''
+  expect-git-head:
+    description: 'Expected Git commit for directory inputs; fails at L0 on mismatch.'
+    required: false
+    default: ''
+  out:
+    description: 'Directory receiving receipt.json and summary.md.'
+    required: false
+    default: 'runtime-gate-out'
+  register:
+    description: 'Store the receipt in the temporary DSH_HOME registry (true/false).'
+    required: false
+    default: 'false'
+  skip-dsh-install:
+    description: 'Skip installing DSH/pnpm and use an existing runtime (true/false).'
+    required: false
+    default: 'false'
+  dsh-path:
+    description: 'Explicit DSH runtime path (package dir, bin.js, package.json or Desktop exe).'
+    required: false
+    default: ''
+outputs:
+  verdict:
+    description: 'Receipt verdict: pass, fail or inconclusive.'
+    value: ${{ steps.verify.outputs.verdict }}
+  highest-level:
+    description: 'Highest observed verification level (L0-L5).'
+    value: ${{ steps.verify.outputs.highest-level }}
+  receipt-path:
+    description: 'Path to the receipt.json written by the action.'
+    value: ${{ steps.verify.outputs.receipt-path }}
+  exit-code:
+    description: 'Verification exit code (0 pass, 1 fail, 2 setup error, 3 inconclusive).'
+    value: ${{ steps.verify.outputs.exit-code }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+    - name: Install DSH runtime and pnpm
+      if: inputs.skip-dsh-install != 'true'
+      shell: bash
+      run: npm install --global "@deepseek-ai/dsh@${{ inputs.dsh-version }}" "pnpm@${{ inputs.pnpm-version }}"
+    - name: Run DSH Runtime Gate
+      id: verify
+      continue-on-error: true
+      shell: bash
+      env:
+        INPUT_PLUGIN_PATH: ${{ inputs.plugin-path }}
+        INPUT_FULL: ${{ inputs.full }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_ALLOW_VERSION: ${{ inputs.allow-version }}
+        INPUT_UPGRADE_FROM: ${{ inputs.upgrade-from }}
+        INPUT_EXPECT_TARBALL_SHA512: ${{ inputs.expect-tarball-sha512 }}
+        INPUT_EXPECT_FILES_SHA256: ${{ inputs.expect-files-sha256 }}
+        INPUT_EXPECT_GIT_HEAD: ${{ inputs.expect-git-head }}
+        INPUT_COMPANIONS: ${{ inputs.companions }}
+        INPUT_OUT: ${{ inputs.out }}
+        INPUT_REGISTER: ${{ inputs.register }}
+        INPUT_SKIP_DSH_INSTALL: ${{ inputs.skip-dsh-install }}
+        INPUT_DSH_PATH: ${{ inputs.dsh-path }}
+      run: |
+        INPUT_PLUGIN_PATH="${INPUT_PLUGIN_PATH:-.}"
+        INPUT_FULL="${INPUT_FULL:-true}"
+        INPUT_OUT="${INPUT_OUT:-runtime-gate-out}"
+        INPUT_SKIP_DSH_INSTALL="${INPUT_SKIP_DSH_INSTALL:-false}"
+        INPUT_REGISTER="${INPUT_REGISTER:-false}"
+        INPUT_ALLOW_VERSION="${INPUT_ALLOW_VERSION:-false}"
+        mkdir -p "$INPUT_OUT"
+        args=(verify "$INPUT_PLUGIN_PATH" --json --out "$INPUT_OUT")
+        if [ "$INPUT_FULL" = "true" ]; then args+=(--full); fi
+        if [ -n "$INPUT_CONFIG" ]; then args+=(--config "$INPUT_CONFIG"); fi
+        if [ "$INPUT_ALLOW_VERSION" = "true" ]; then args+=(--allow-version); fi
+        if [ -n "$INPUT_UPGRADE_FROM" ]; then args+=(--from "$INPUT_UPGRADE_FROM"); fi
+        if [ -n "$INPUT_EXPECT_TARBALL_SHA512" ]; then args+=(--expect-tarball-sha512 "$INPUT_EXPECT_TARBALL_SHA512"); fi
+        if [ -n "$INPUT_EXPECT_FILES_SHA256" ]; then args+=(--expect-files-sha256 "$INPUT_EXPECT_FILES_SHA256"); fi
+        if [ -n "$INPUT_EXPECT_GIT_HEAD" ]; then args+=(--expect-git-head "$INPUT_EXPECT_GIT_HEAD"); fi
+        if [ "$INPUT_REGISTER" = "true" ]; then args+=(--register); fi
+        while IFS= read -r line || [ -n "$line" ]; do
+          line="${line%$'\r'}"
+          [ -z "$line" ] && continue
+          args+=(--with "$line")
+        done <<< "$INPUT_COMPANIONS"
+        if [ -n "$INPUT_DSH_PATH" ]; then
+          args+=(--dsh "$INPUT_DSH_PATH")
+        elif [ "$INPUT_SKIP_DSH_INSTALL" != "true" ]; then
+          args+=(--dsh "$(npm root -g)/@deepseek-ai/dsh")
+        fi
+        captured="$RUNNER_TEMP/runtime-gate-receipt.json"
+        set +e
+        node "$GITHUB_ACTION_PATH/bin/dsh-plugin-runtime-gate.mjs" "${args[@]}" > "$captured" 2> "$RUNNER_TEMP/runtime-gate-stderr.log"
+        code=$?
+        set -e
+        cat "$RUNNER_TEMP/runtime-gate-stderr.log" >&2
+        receipt="$INPUT_OUT/receipt.json"
+        if [ ! -f "$receipt" ]; then cp "$captured" "$receipt"; fi
+        cat "$captured"
+        verdict=$(node -e "try{const r=JSON.parse(require('node:fs').readFileSync(process.argv[1],'utf8'));process.stdout.write(String(r.verdict||'error'))}catch{process.stdout.write('error')}" "$receipt" 2>/dev/null || printf 'error')
+        level=$(node -e "try{const r=JSON.parse(require('node:fs').readFileSync(process.argv[1],'utf8'));process.stdout.write(String(r.highestLevel||'none'))}catch{process.stdout.write('none')}" "$receipt" 2>/dev/null || printf 'none')
+        {
+          echo "verdict=$verdict"
+          echo "highest-level=$level"
+          echo "exit-code=$code"
+          echo "receipt-path=$receipt"
+        } >> "$GITHUB_OUTPUT"
+        exit 0
+    - name: Upload Runtime Gate evidence
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: runtime-gate-${{ github.run_id }}-${{ github.job }}
+        path: ${{ inputs.out }}
+        if-no-files-found: ignore
+    - name: Enforce Runtime Gate verdict
+      if: always()
+      shell: bash
+      run: exit ${{ steps.verify.outputs.exit-code }}

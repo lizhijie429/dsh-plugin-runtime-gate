@@ -78,7 +78,7 @@ test('manifest: authored text files are BOM-free UTF-8 and JSON files parse', ()
 })
 
 test('manifest: documented entry points and schemas exist', () => {
-  for (const rel of ['index.mjs', 'lib/client.js', 'lib/cli.mjs', 'lib/verify.mjs', 'README.md', 'README.en.md', 'CHANGELOG.md', 'LICENSE', 'docs/DETAIL.md', 'schema/receipt.v1.schema.json', 'schema/matrix.v1.schema.json', 'schema/scenario.v1.schema.json', 'examples/dsh-plugin-runtime-gate.config.json', 'scripts/check-pack.mjs']) {
+  for (const rel of ['index.mjs', 'lib/client.js', 'lib/cli.mjs', 'lib/verify.mjs', 'lib/composition.mjs', 'action.yml', 'README.md', 'README.en.md', 'CHANGELOG.md', 'LICENSE', 'docs/DETAIL.md', 'schema/receipt.v1.schema.json', 'schema/matrix.v1.schema.json', 'schema/scenario.v1.schema.json', 'examples/dsh-plugin-runtime-gate.config.json', 'scripts/check-pack.mjs', 'test/fixtures/companion/package.json', 'test/fixtures/bad-fs-hook/package.json']) {
     assert.ok(fs.existsSync(path.join(ROOT, rel)), 'missing ' + rel)
   }
 })
@@ -112,6 +112,7 @@ test('manifest: CI and npm Trusted Publishing workflows match the release contra
   assert.match(publish, /npm publish --provenance --access public/)
   assert.match(publish, /startsWith\(github\.ref, 'refs\/tags\/v'\)/)
   assert.match(publish, /npm install --global npm@11/)
+  assert.match(publish, /npm install --global @deepseek-ai\/dsh@0\.3\.0-rc\.5 pnpm@11/)
   assert.match(publish, /uses: actions\/setup-node@v4/)
   assert.match(publish, /node-version: 24/)
   assert.match(publish, /is already published/)
@@ -126,6 +127,16 @@ test('manifest: CI and npm Trusted Publishing workflows match the release contra
   assert.match(testWorkflow, /ubuntu-latest/)
   assert.match(testWorkflow, /windows-latest/)
   assert.match(testWorkflow, /node: \[24\]/)
+  assert.match(testWorkflow, /npm install --global @deepseek-ai\/dsh@0\.3\.0-rc\.5 pnpm@11/)
+  const action = fs.readFileSync(path.join(ROOT, 'action.yml'), 'utf8')
+  assert.match(action, /^name: 'DSH Runtime Gate'$/m)
+  assert.match(action, /using: composite/)
+  assert.match(action, /inputs\.plugin-path|plugin-path:/)
+  assert.match(action, /allow-version:/)
+  assert.match(action, /upgrade-from:/)
+  assert.match(action, /companions:/)
+  assert.match(action, /actions\/upload-artifact@v4/)
+  assert.match(action, /steps\.verify\.outputs\.exit-code/)
   assert.equal(fs.existsSync(path.join(ROOT, '.npmrc')), false, 'publish tokens must not be committed')
   assert.equal(manifest.files.some(item => item.startsWith('.github')), false, '.github must stay out of the published files whitelist')
 })

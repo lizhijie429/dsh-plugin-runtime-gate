@@ -51,6 +51,22 @@ test('receipt: canonical stringify, digest stability and validation', () => {
   assert.equal(receiptSummary(receipt).checkCounts.pass, 4)
 })
 
+test('receipt: accepts audit fields and matrix keeps declared rejection separate from observed pass', () => {
+  const receipt = makeReceipt({
+    subject: { name: 'demo-plugin', version: '1.0.0', enginesDsh: '0.2.2-rc.5', peerRanges: null, tarballSha512: 'sha512-demo', filesSha256: 'sha256:abc', fileCount: 3, manifestKind: ['bundle'], sourceType: 'local-dir', packedBy: 'npm-pack', sourceGit: { commit: '0123456789abcdef', dirty: false }, upgradeFrom: { name: 'demo-plugin', version: '0.9.0', tarballSha512: 'sha512-old', filesSha256: 'sha256:old', manifestKind: ['bundle'], admitted: true, exempted: false } },
+    declared: { range: '0.2.2-rc.5', peerRanges: null, admitted: false, source: 'dsh-install', exempted: true, exemption: 'temp-exact-version' },
+    observations: { hookEventsSeen: ['fs/write-intent'], hookCounts: { 'fs/write-intent': 1 }, targetEntries: [], probeToolCount: 1, toolResultIsError: false, workspaceChanges: [], mockMainRequests: 2, mockAuxiliaryRequests: 0, scenarios: [], companions: [{ name: 'comp', version: '1.0.0', manifestKind: ['plain'], plain: true, clientOnly: false, tarballSha512: 'sha512-c', filesSha256: 'sha256:c', admitted: true, exempted: false, entryActive: true, activeEntries: 1 }], composition: { plugins: [], duplicateInsertIds: [], crossPluginOverrides: [], externalOverrides: [], selfOverrides: [] } },
+  })
+  assert.deepEqual(validateReceipt(receipt), { ok: true, errors: [] })
+  const matrix = buildMatrix([receipt])
+  assert.equal(matrix.subjects[0].cells[0].declaredAdmitted, false)
+  assert.equal(matrix.subjects[0].cells[0].verdict, 'pass')
+  assert.match(matrixToMarkdown(matrix), /rejected \| pass@L4/)
+  const bad = makeReceipt({ declared: { range: null, peerRanges: null, admitted: false, source: 'dsh-install', exempted: true, exemption: 'forever' } })
+  assert.equal(validateReceipt(bad).ok, false)
+  const badCompanions = makeReceipt({ observations: { hookEventsSeen: [], hookCounts: {}, targetEntries: [], probeToolCount: 1, toolResultIsError: false, workspaceChanges: [], mockMainRequests: 2, mockAuxiliaryRequests: 0, scenarios: [], companions: 'nope' } })
+  assert.ok(validateReceipt(badCompanions).errors.some(message => /companions/.test(message)))
+})
 test('receipt: staleness classification covers verified, aged, failed, inconclusive and stale', () => {
   const now = Date.parse('2026-12-23T10:00:00.000Z')
   const receipt = makeReceipt()

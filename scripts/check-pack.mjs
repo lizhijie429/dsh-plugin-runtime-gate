@@ -13,7 +13,7 @@ const REQUIRED_PACKED = [
   'package.json', 'index.mjs', 'cordis.patch.yml', 'LICENSE', 'README.md', 'README.en.md', 'CHANGELOG.md',
   'bin/dsh-plugin-runtime-gate.mjs',
   'lib/cli.mjs', 'lib/client.js', 'lib/verify.mjs', 'lib/probe.mjs', 'lib/probe-package.mjs', 'lib/settings-api.mjs',
-  'lib/schema.mjs', 'lib/host-status.mjs', 'lib/tool.mjs', 'lib/assertions.mjs', 'lib/mock-llm.mjs', 'lib/pack.mjs',
+  'lib/schema.mjs', 'lib/host-status.mjs', 'lib/tool.mjs', 'lib/assertions.mjs', 'lib/mock-llm.mjs', 'lib/pack.mjs', 'lib/composition.mjs',
   'lib/receipt.mjs', 'lib/registry.mjs', 'lib/report.mjs', 'lib/matrix.mjs', 'lib/runtime.mjs', 'lib/scenario.mjs',
   'lib/tar.mjs', 'lib/env.mjs', 'lib/process.mjs', 'lib/version.mjs', 'lib/config.mjs',
   'vendor/README.md', 'vendor/cosmokit/index.mjs', 'vendor/schemastery/index.mjs',

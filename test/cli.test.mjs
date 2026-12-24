@@ -52,3 +52,15 @@ test('cli: runtime resolution errors exit 2 and --json emits an error object', a
   assert.match(io.err(), /runtime-unavailable/)
 })
 
+test('cli: parses exemption, upgrade, companion and artifact expectation options', () => {
+  const parsed = parseArgs(['verify', 'plugin.tgz', '--allow-version', '--from', 'old.tgz', '--with', 'one.tgz', '--with=two.tgz', '--expect-tarball-sha512', 'sha512-abc', '--expect-files-sha256', 'sha256:def', '--expect-git-head', '0123456789abcdef'])
+  assert.equal(parsed.options['allow-version'], true)
+  assert.deepEqual(parsed.options.from, ['old.tgz'])
+  assert.deepEqual(parsed.options.with, ['one.tgz', 'two.tgz'])
+  assert.deepEqual(parsed.options['expect-tarball-sha512'], ['sha512-abc'])
+  assert.deepEqual(parsed.options['expect-files-sha256'], ['sha256:def'])
+  assert.deepEqual(parsed.options['expect-git-head'], ['0123456789abcdef'])
+  assert.throws(() => parseArgs(['verify', '--allow-version=1']), UsageError)
+  const help = helpText()
+  for (const flag of ['--allow-version', '--from <path>', '--with <path>', '--expect-tarball-sha512', '--expect-files-sha256', '--expect-git-head']) assert.ok(help.includes(flag), 'help missing ' + flag)
+})

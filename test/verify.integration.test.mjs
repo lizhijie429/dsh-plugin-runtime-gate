@@ -1,5 +1,5 @@
 /**
- * Real-runtime integration tests. They auto-skip when no DSH ^0.3.0-rc.4 runtime
+ * Real-runtime integration tests. They auto-skip when no supported DSH ^0.3.0-rc.5 runtime
  * is installed. Each run uses an isolated DSH_HOME under os.tmpdir() and never
  * mutates the user's DSH home/profile.
  */
@@ -13,6 +13,7 @@ import { verifyPlugin } from '../lib/verify.mjs'
 import { runCli } from '../lib/cli.mjs'
 import { diffSnapshots, snapshotDirectory } from '../lib/assertions.mjs'
 import { readRegistry } from '../lib/registry.mjs'
+import { packPlugin } from '../lib/pack.mjs'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 const FIXTURES = path.join(import.meta.dirname, 'fixtures')
@@ -64,6 +65,8 @@ test('integration: real DSH verifies a plugin with scenarios and --full via the 
     assert.equal(receipt.declared.range, '^0.3.0-rc.4')
     assert.equal(receipt.declared.admitted, true)
     assert.equal(receipt.declared.source, 'dsh-install')
+    assert.equal(receipt.declared.exempted, false)
+    assert.equal(receipt.declared.exemption, null)
     assert.equal(receipt.runtime.dshVersion, runtime.version)
     assert.equal(receipt.runtime.platform, process.platform)
     assert.equal(receipt.runtime.arch, process.arch)
@@ -75,6 +78,8 @@ test('integration: real DSH verifies a plugin with scenarios and --full via the 
     assert.equal(byId['L2.activate'].status, 'pass')
     assert.equal(byId['L3.hook-chain'].status, 'pass')
     assert.equal(byId['L3.probe-tool'].status, 'pass')
+    assert.equal(byId['L3.fs-chain'].status, 'pass')
+    assert.equal(byId['L3.lifecycle'].status, 'pass')
     assert.equal(byId['L4.scenario.hello tool greeting.tool-calls'].status, 'pass')
     assert.equal(byId['L4.scenario.hello tool greeting.mock-script'].status, 'pass')
     assert.equal(byId['L5.profile-boots-without-plugin'].status, 'pass')
@@ -84,7 +89,7 @@ test('integration: real DSH verifies a plugin with scenarios and --full via the 
     assert.equal(receipt.observations.scenarios.length, 1)
     assert.equal(receipt.observations.scenarios[0].status, 'pass')
     assert.ok(receipt.observations.targetEntries.some(entry => entry.name === 'dsh-gate-hello' && entry.state === 2))
-    for (const hook of ['system-prompt/assemble', 'agent/pre-step', 'llm/stream', 'tools/pre-execute', 'tools/execute', 'tools/post-execute', 'tools/result']) assert.ok(receipt.observations.hookEventsSeen.includes(hook), 'missing observed hook ' + hook)
+    for (const hook of ['system-prompt/assemble', 'agent/pre-step', 'agent/request', 'llm/stream', 'tools/pre-execute', 'tools/execute', 'tools/post-execute', 'tools/result', 'fs/write-intent', 'fs/edit-intent', 'working-directory/access', 'session/created', 'session/event', 'session/flush', 'agent/created', 'agent/status', 'agent/inbox/inserted', 'agent/inbox/claimed', 'agent/assistant-stream', 'agent/turn-stopping', 'agent/disposed']) assert.ok(receipt.observations.hookEventsSeen.includes(hook), 'missing observed hook ' + hook)
     assert.equal(receipt.warnings.length, 0)
 
     const registry = readRegistry(sandbox.stateDir)
@@ -199,7 +204,7 @@ test('integration: declared incompatible engines.dsh is rejected by the real DSH
     const receipt = result.receipt
     assert.equal(receipt.verdict, 'fail')
     assert.equal(receipt.highestLevel, 'L0')
-    assert.deepEqual(receipt.declared, { range: '0.2.2-rc.5', peerRanges: null, admitted: false, source: 'dsh-install' })
+    assert.deepEqual(receipt.declared, { range: '0.2.2-rc.5', peerRanges: null, admitted: false, source: 'dsh-install', exempted: false, exemption: null })
     const install = receipt.checks.find(item => item.id === 'L1.install')
     assert.equal(install.status, 'fail')
     assert.equal(install.code, 'declared-incompatible')
@@ -211,3 +216,141 @@ test('integration: declared incompatible engines.dsh is rejected by the real DSH
   }
 })
 
+test('integration: tarball input automatically loads its packaged L4 scenario config', { timeout: 180000 }, async t => {
+  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  const sandbox = makeSandbox()
+  try {
+    const packTemp = path.join(sandbox.root, 'pack-temp')
+    fs.mkdirSync(packTemp, { recursive: true })
+    const packed = await packPlugin(path.join(FIXTURES, 'hello'), { tempDir: packTemp, env: sandbox.env })
+    assert.equal(packed.sourceType, 'local-dir')
+    const result = await verifyPlugin({ input: packed.tarballPath, runtime, expectTarballSha512: packed.tarballSha512, expectFilesSha256: packed.filesSha256, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
+    const receipt = result.receipt
+    assert.equal(receipt.verdict, 'pass', JSON.stringify(receipt.checks.filter(item => item.status === 'fail')))
+    assert.equal(receipt.subject.sourceType, 'tarball')
+    assert.equal(receipt.checks.find(item => item.id === 'L0.expectations').status, 'pass')
+    assert.equal(receipt.highestLevel, 'L4')
+    assert.equal(receipt.checks.find(item => item.id === 'L4.scenario.hello tool greeting.tool-calls').status, 'pass')
+    assert.equal(receipt.observations.scenarios.length, 1)
+    assert.equal(receipt.observations.scenarios[0].status, 'pass')
+    assertTempParentClean(sandbox)
+  } finally {
+    fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('integration: artifact hash and Git-head expectations fail at L0 before installation', { timeout: 120000 }, async t => {
+  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  const sandbox = makeSandbox()
+  try {
+    const packTemp = path.join(sandbox.root, 'pack-temp')
+    fs.mkdirSync(packTemp, { recursive: true })
+    const packed = await packPlugin(path.join(FIXTURES, 'hello'), { tempDir: packTemp, env: sandbox.env })
+    const badHash = await verifyPlugin({ input: packed.tarballPath, runtime, expectTarballSha512: 'sha512-not-the-reviewed-artifact', cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 120000 })
+    assert.equal(badHash.receipt.verdict, 'fail')
+    assert.equal(badHash.receipt.highestLevel, 'L0')
+    const hashCheck = badHash.receipt.checks.find(item => item.id === 'L0.expectations')
+    assert.equal(hashCheck.status, 'fail')
+    assert.equal(hashCheck.code, 'artifact-expectation-mismatch')
+    assert.equal(badHash.receipt.checks.find(item => item.id === 'L1.install').status, 'skip')
+    const badGit = await verifyPlugin({ input: path.join(FIXTURES, 'hello'), runtime, expectGitHead: '0000000000000000000000000000000000000000', cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 120000 })
+    assert.equal(badGit.receipt.verdict, 'fail')
+    assert.equal(badGit.receipt.highestLevel, 'L0')
+    assert.equal(badGit.receipt.checks.find(item => item.id === 'L0.expectations').code, 'git-head-mismatch')
+    assertTempParentClean(sandbox)
+  } finally {
+    fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+test('integration: --allow-version records declared rejection and observed pass via a temporary exact-version exemption', { timeout: 180000 }, async t => {
+  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  const sandbox = makeSandbox()
+  try {
+    const result = await verifyPlugin({ input: path.join(FIXTURES, 'incompatible'), runtime, allowVersion: true, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
+    const receipt = result.receipt
+    assert.equal(receipt.verdict, 'pass', JSON.stringify(receipt.checks.filter(item => item.status === 'fail')))
+    assert.equal(receipt.highestLevel, 'L3')
+    assert.deepEqual(receipt.declared, { range: '0.2.2-rc.5', peerRanges: null, admitted: false, source: 'dsh-install', exempted: true, exemption: 'temp-exact-version' })
+    const install = receipt.checks.find(item => item.id === 'L1.install')
+    assert.equal(install.status, 'pass')
+    assert.match(install.message, /temporary exact-version exemption/)
+    assert.equal(receipt.checks.find(item => item.id === 'L2.activate').status, 'pass')
+    assert.ok(receipt.warnings.some(item => /temporary exact-version exemption/.test(item)))
+    assertTempParentClean(sandbox)
+  } finally {
+    fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('integration: upgrade verification installs the previous version first and confirms the new version replaces it', { timeout: 180000 }, async t => {
+  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  const sandbox = makeSandbox()
+  try {
+    const oldDir = path.join(sandbox.root, 'hello-old')
+    fs.cpSync(path.join(FIXTURES, 'hello'), oldDir, { recursive: true })
+    const oldManifest = JSON.parse(fs.readFileSync(path.join(oldDir, 'package.json'), 'utf8'))
+    oldManifest.version = '0.9.0'
+    fs.writeFileSync(path.join(oldDir, 'package.json'), JSON.stringify(oldManifest, null, 2) + '\n', 'utf8')
+    const oldPackTemp = path.join(sandbox.root, 'old-pack-temp')
+    fs.mkdirSync(oldPackTemp, { recursive: true })
+    const oldPacked = await packPlugin(oldDir, { tempDir: oldPackTemp, env: sandbox.env })
+    const result = await verifyPlugin({ input: path.join(FIXTURES, 'hello'), runtime, upgradeFrom: oldPacked.tarballPath, full: true, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
+    const receipt = result.receipt
+    assert.equal(receipt.verdict, 'pass', JSON.stringify(receipt.checks.filter(item => item.status === 'fail')))
+    assert.equal(receipt.highestLevel, 'L5')
+    assert.equal(receipt.subject.upgradeFrom.name, 'dsh-gate-hello')
+    assert.equal(receipt.subject.upgradeFrom.version, '0.9.0')
+    assert.equal(receipt.checks.find(item => item.id === 'L1.upgrade-from').status, 'pass')
+    assert.equal(receipt.checks.find(item => item.id === 'L1.install').status, 'pass')
+    assert.equal(receipt.checks.find(item => item.id === 'L1.install').evidence.installedVersion, '1.0.0')
+    assert.equal(receipt.checks.find(item => item.id === 'L5.dependency-removed').status, 'pass')
+    assertTempParentClean(sandbox)
+  } finally {
+    fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('integration: --with installs and activates a plain companion in the same temporary profile', { timeout: 180000 }, async t => {
+  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  const sandbox = makeSandbox()
+  try {
+    const compTemp = path.join(sandbox.root, 'comp-pack-temp')
+    fs.mkdirSync(compTemp, { recursive: true })
+    const compPacked = await packPlugin(path.join(FIXTURES, 'companion'), { tempDir: compTemp, env: sandbox.env })
+    const result = await verifyPlugin({ input: path.join(FIXTURES, 'hello'), runtime, companions: [compPacked.tarballPath], cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
+    const receipt = result.receipt
+    assert.equal(receipt.verdict, 'pass', JSON.stringify(receipt.checks.filter(item => item.status === 'fail')))
+    assert.equal(receipt.highestLevel, 'L4')
+    assert.equal(receipt.checks.find(item => item.id === 'L1.companions').status, 'pass')
+    assert.equal(receipt.checks.find(item => item.id === 'L1.composition').status, 'pass')
+    assert.equal(receipt.checks.find(item => item.id === 'L2.companions').status, 'pass')
+    assert.equal(receipt.observations.companions.length, 1)
+    assert.equal(receipt.observations.companions[0].name, 'dsh-gate-companion')
+    assert.equal(receipt.observations.companions[0].entryActive, true)
+    assert.equal(receipt.observations.composition.plugins.length, 2)
+    assertTempParentClean(sandbox)
+  } finally {
+    fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('integration: swallowing fs/edit-intent is detected by the expanded fs chain check', { timeout: 180000 }, async t => {
+  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  const sandbox = makeSandbox()
+  try {
+    const result = await verifyPlugin({ input: path.join(FIXTURES, 'bad-fs-hook'), runtime, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
+    const receipt = result.receipt
+    assert.equal(receipt.verdict, 'fail')
+    assert.equal(receipt.highestLevel, 'L2')
+    const hookCheck = receipt.checks.find(item => item.id === 'L3.hook-chain')
+    assert.equal(hookCheck.status, 'fail')
+    assert.equal(hookCheck.code, 'hook-chain-broken')
+    assert.match(hookCheck.message, /fs\/edit-intent/)
+    const fsCheck = receipt.checks.find(item => item.id === 'L3.fs-chain')
+    assert.equal(fsCheck.status, 'fail')
+    assert.equal(fsCheck.code, 'fs-hook-chain-broken')
+    assertTempParentClean(sandbox)
+  } finally {
+    fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})

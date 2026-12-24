@@ -20,11 +20,13 @@
 
 ## 核心能力
 
-- **真实安装与运行**：对 `npm pack` 产物（也支持 `.tgz` 或 `--installed` 目录）执行 `dsh plugin add`，再启动真实 headless agent loop；Mock LLM 仅监听 `127.0.0.1`，无需真实 API Key。
-- **分层门禁**：覆盖产物声明、安装、激活、Hook / 探针工具 / 工作区、作者场景与干净卸载。
-- **场景断言**：通过 `dsh-plugin-runtime-gate.config.json` 声明模型脚本、工具调用、系统提示、工作区与最终文本断言。
-- **证据输出**：生成哈希绑定的 `receipt.json` / `summary.md` 与多运行时 `matrix.json` / `matrix.md`，可写入本地注册表。
-- **设置页**：在 DSH“设置 → 运行时门禁”查看已安装第三方插件的状态、证据过期原因，并手动重新验证或取消任务。
+- **真实安装与运行**：对 `npm pack` 产物（也支持 `.tgz` 或 `--installed` 目录）执行 `dsh plugin add`，再启动真实 headless agent loop；Mock LLM 仅监听 `127.0.0.1`，无需真实 API Key。`.tgz` 输入会自动读取包内的 `dsh-plugin-runtime-gate.config.json`。
+- **完整 Hook 观测**：通用脚本真实调用内置 `write`、`edit` 与 `gate_probe`，要求 11 个 agent/tool/fs/cwd 观测点与 11 个稳定生命周期事件全部经过（含 `agent/request`、`fs/write-intent`、`fs/edit-intent`、`working-directory/access`、session/agent created/event/flush/disposed 等）；另记录 `approval/request`、`user-questions/request`、`fs/delete-intent` 等可选 Hook 的触发计数。
+- **声明与实测分离**：收据区分 `declared.admitted`（官方安装器是否接纳）与观测结论；`--allow-version` 仅在临时 profile 内授予 exact-version 豁免，用于证明“声明过窄但实测可运行”，绝不改动真实 profile。
+- **升级与伴生组合**：`--from <old>` 先装旧版再升级，检查版本替换与 bundle 行是否被丢弃；`--with <path>`（可重复）在同一临时 profile 装入伴生插件并检查其激活，另审计 `cordis.patch.yml` 的重复 insert id 与跨插件覆盖。
+- **作者场景**：通过 `dsh-plugin-runtime-gate.config.json` 声明模型脚本、工具调用、系统提示、工作区与最终文本断言；纯文本、工具与内置写/改场景按实际可达 Hook 分级要求。
+- **可审计证据**：生成哈希绑定的 `receipt.json` / `summary.md` 与多运行时 `matrix.json` / `matrix.md`；支持 `--expect-tarball-sha512` / `--expect-files-sha256` / `--expect-git-head` 在安装前拦截非审核产物，并记录目录输入的 Git commit/dirty 状态。
+- **CI 与设置页**：根目录提供可复用 composite GitHub Action；在 DSH“设置 → 运行时门禁”查看已安装第三方插件的状态、证据过期原因，并手动重新验证或取消任务。
 
 ## 工作方式
 
@@ -33,8 +35,8 @@ verify <plugin>
   → npm pack / 读取 .tgz / --installed 打包
   → 临时 DSH_HOME 中执行 dsh plugin add
   → 注入探针并启动真实 headless agent loop
-  → 回环 Mock LLM 驱动 gate_probe 与作者场景
-  → 断言安装、激活、Hook、工作区、卸载
+  → 回环 Mock LLM 驱动内置 write/edit、gate_probe 与作者场景
+  → 断言安装/升级/伴生激活、Hook 与生命周期、工作区、卸载
   → 输出 receipt / matrix，清理临时目录
 ```
 
@@ -71,22 +73,36 @@ npx dsh-plugin-runtime-gate matrix --merge runtime-gate-out --out matrix-out
 
 输出：`runtime-gate-out/receipt.json`、`summary.md`；`matrix-out/matrix.json`、`matrix.md` 与 `receipts/`。退出码：`0` 通过，`1` 失败，`2` 用法/环境错误，`3` 不确定。
 
-常用选项：`--dsh <spec>` 指定运行时；`--full` 增加 L5 卸载检查；`--installed` 直接打包已安装目录；`--config <file>` 指定场景配置；`--out <dir>` 输出目录；`--json` 输出 JSON；`--register` 写入注册表；`--merge <path>` 合并已有收据。完整选项见 `--help`。
+```powershell
+# 验证已构建 tarball：自动读取包内 L4 配置
+npx dsh-plugin-runtime-gate verify ./dsh-gate-hello-1.0.0.tgz --full --json
+
+# 声明过窄但仍想观察真实运行：仅在临时 profile 内授予 exact-version 豁免
+npx dsh-plugin-runtime-gate verify ./my-plugin.tgz --allow-version --full --json
+
+# 升级验证与伴生插件组合验证（--with 可重复）
+npx dsh-plugin-runtime-gate verify ./my-plugin-1.1.0.tgz --from ./my-plugin-1.0.0.tgz --with ./companion.tgz --full
+
+# 发布/审核门禁：产物字节不是审核过的版本时在 L0 直接失败
+npx dsh-plugin-runtime-gate verify ./my-plugin.tgz --expect-tarball-sha512 sha512-... --expect-files-sha256 sha256:...
+```
+
+常用选项：`--dsh <spec>` 指定运行时；`--full` 增加 L5 卸载检查；`--installed` 直接打包已安装目录；`--config <file>` 指定场景配置（tarball 自动发现包内配置，显式 `--config` 优先）；`--allow-version` 临时 exact-version 豁免；`--from <old>` 升级基线；`--with <path>` 伴生插件（可重复）；`--expect-tarball-sha512` / `--expect-files-sha256` / `--expect-git-head` 审核身份断言；`--out <dir>` 输出目录；`--json` 输出 JSON；`--register` 写入注册表；`--merge <path>` 合并已有收据。完整选项见 `--help`。
 
 ## 验证等级
 
 | 等级 | 内容 |
 |---|---|
-| `L0` | 读取打包后的 manifest 与 `engines.dsh` 声明 |
-| `L1` | 真实安装成功，bundle 被 profile 选中 |
-| `L2` | 目标插件在 Loader 中激活 |
-| `L3` | 真实 headless loop 完成；7 个核心 Hook 全部经过；`gate_probe` 往返成功；工作区无意外变更 |
-| `L4` | 作者声明的场景脚本与断言全部通过 |
+| `L0` | 读取打包后的 manifest、`engines.dsh`、产物哈希与 Git 元数据；启用 `--expect-*` 时先核对审核身份 |
+| `L1` | 真实安装成功（或临时豁免后成功），bundle 被 profile 选中，已安装版本匹配；可选 `--from` 升级基线与 `--with` 伴生安装/补丁组合审计通过 |
+| `L2` | 目标插件（及 `--with` 伴生插件）在 Loader 中激活 |
+| `L3` | 真实 headless loop 完成；11 个 agent/tool/fs/cwd Hook/观测点与 11 个稳定生命周期事件全部经过；内置 `write`/`edit` 与 `gate_probe` 往返成功；工作区无意外变更 |
+| `L4` | 作者声明的场景脚本与断言全部通过（tarball 包内配置自动加载） |
 | `L5` | `dsh plugin remove` 后 profile 不再引用目标，且仍可正常启动 |
 
 ## L4 场景配置
 
-在插件根目录放置 `dsh-plugin-runtime-gate.config.json`（或用 `--config` 指定）：
+在插件根目录放置 `dsh-plugin-runtime-gate.config.json`（或用 `--config` 指定）。验证 `.tgz` 时自动从包内 `package/dsh-plugin-runtime-gate.config.json` 读取，`profilePatch` 必须留在包内相对路径：
 
 ```json
 {
@@ -108,7 +124,9 @@ npx dsh-plugin-runtime-gate matrix --merge runtime-gate-out --out matrix-out
 }
 ```
 
-顶层可选 `activationWorkspaceChanges` 用于声明目标插件在通用激活/探针阶段会主动创建的工作区文件（glob，例如临时目录与 `.gitignore`）；未声明的变更仍会使 `L3.workspace` 失败，探针标记文件始终必须存在。通用门禁保持严格，只有作者明确声明的激活准备才被接受。
+顶层可选 `activationWorkspaceChanges` 用于声明目标插件在通用激活/探针阶段会主动创建的工作区文件（glob，例如临时目录与 `.gitignore`）；未声明的变更仍会使 `L3.workspace` 失败，探针标记文件始终必须存在。该字段会放宽通用激活期检查，因此请使用明确路径；`**`/`*` 这类过宽模式会记录 warning，收据 `L3.workspace.evidence.expectedAllowed` 会列出实际放宽范围。
+
+场景 Hook 要求：纯文本场景要求 4 个模型 Hook（`system-prompt/assemble`、`agent/pre-step`、`agent/request`、`llm/stream`）；调用工具的场景追加 4 个 tools Hook；脚本调用内置 `write`/`edit` 时再追加 `fs/write-intent`、`fs/edit-intent`。通用 L3 始终要求 11 个 Hook/观测点与 11 个生命周期事件。
 
 `expect` 还支持 `systemPromptContains`、`workspaceChanges`、`exitCode` 等断言；完整字段见 [`schema/scenario.v1.schema.json`](schema/scenario.v1.schema.json) 与 [`examples/dsh-plugin-runtime-gate.config.json`](examples/dsh-plugin-runtime-gate.config.json)。
 
@@ -126,17 +144,34 @@ DSH 设置页（**设置 → 运行时门禁**）可修改：
 
 ## 边界与限制
 
-- 不是安全审计或沙箱；插件代码仍以当前用户权限运行。
+- 不是安全审计或沙箱；插件代码仍以当前用户权限运行。收据哈希只证明内容未被误改，不是签名；npm provenance 需由 npm registry 侧核验。
 - 使用 Mock LLM，不评估真实模型回答质量、真实网络工具或多模态行为。
-- 不执行前端 UI；纯客户端插件会得到 `inconclusive`，而不是 `pass`。
-- 不修改真实用户 profile；设置页触发的验证也只使用临时 `DSH_HOME`。
+- 不执行前端 UI、slash command、child session 或可交互审批面板；纯客户端插件会得到 `inconclusive`。headless 固定 `--approval-policy never`，`approval/request` 等可选 Hook 仅在真实触发时观测，不进行交互式批准流程。
+- `--with` 的组合审计只解析文档化的块式 `insert`/`update`/`remove` cordis patch；对核心/外部行的覆盖只记 warning，不替代完整 profile 级冲突分析。
+- 不修改真实用户 profile；`--allow-version` 的 exact-version 豁免也只写入临时 `DSH_HOME` 并在收据中标记。
+- 版本基线为 DSH `^0.3.0-rc.5`；`0.3.0-rc.4`、`0.2.2-rc.x` 会被明确拒绝，不宣称兼容。多运行时矩阵只覆盖本机已安装且满足基线的运行时。
+
+## CI（GitHub Action）
+
+根目录 `action.yml` 提供 composite Action：安装 DSH `0.3.0-rc.5` 与 pnpm 11，运行验证、上传收据/摘要 artifact，并输出 `verdict`、`highest-level`、`receipt-path`、`exit-code`。在发布对应 tag 后使用：
+
+```yaml
+- uses: actions/checkout@v4
+- uses: lizhijie429/dsh-plugin-runtime-gate@v0.1.4
+  with:
+    plugin-path: .
+    full: 'true'
+    out: runtime-gate-out
+```
+
+可用输入还包括 `dsh-version`、`config`、`allow-version`、`upgrade-from`、`companions`（每行一个路径）、`expect-tarball-sha512`、`expect-files-sha256`、`expect-git-head`、`register`、`dsh-path` 与 `skip-dsh-install`。本仓库 Ubuntu CI 与发布门禁都会安装 DSH 后运行真实集成测试；Windows 仍运行单元测试与 `pack:check`。
 
 ## 兼容性与开发
 
-- DSH `^0.3.0-rc.5`，Node.js `>=24.9`；零运行时 npm 依赖（已在 DSH 0.3.0-rc.5 实测通过）。
-- `npm test`：单元测试 + 真实 DSH 集成测试（无 DSH 时自动跳过）。
+- DSH `^0.3.0-rc.5`，Node.js `>=24.9`；零运行时 npm 依赖（已在 DSH 0.3.0-rc.5 实测通过）。DSH 0.3.0-rc.5 自身要求 Node `^24.22.3 || >=26.13.1`。
+- `npm test`：单元测试 + 真实 DSH 集成测试（无受支持 DSH 时自动跳过）。
 - `npm run verify`：测试 + 真实 `npm pack` 发布物检查。
-- 发布：推送与 `package.json` 版本一致的 `v*` tag，由 `.github/workflows/publish.yml` 通过 npm Trusted Publishing（OIDC）自动验证并发布。
+- 发布：推送与 `package.json` 版本一致的 `v*` tag，由 `.github/workflows/publish.yml` 通过 npm Trusted Publishing（OIDC）自动验证并发布；发布门禁会安装 DSH 并运行真实集成测试。
 - 架构与实现细节见 [`docs/DETAIL.md`](docs/DETAIL.md)。
 
 ## License

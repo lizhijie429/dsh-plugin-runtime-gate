@@ -13,9 +13,9 @@ name: publish
 # pushed after a local `npm publish` still ends green.
 #
 # The Trusted Publisher entry on npmjs.com starts as "Pending validation": complete one
-# successful publish before the deadline shown there to validate it. Hosted runners do
-# not ship a DSH runtime, so the real-DSH integration tests auto-skip; run `npm run verify`
-# on a machine with a supported DSH before tagging a release.
+# successful publish before the deadline shown there to validate it. The workflow installs
+# DSH 0.3.0-rc.5 on Ubuntu so the release gate runs the real-DSH integration tests, not
+# only unit tests and pack:check.
 
 on:
   push:
@@ -46,6 +46,8 @@ jobs:
       # runner that silently jumps majors is a poor place to discover that.
       - name: Use npm 11
         run: npm install --global npm@11
+      - name: Install DSH runtime for the release gate
+        run: npm install --global @deepseek-ai/dsh@0.3.0-rc.5 pnpm@11
       - name: Release gate (tests + packed file list)
         run: npm run verify
       - name: Check the tag matches package.json

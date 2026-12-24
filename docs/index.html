@@ -146,7 +146,7 @@ footer.site .fine{margin:14px 0 0; font-size:13px; max-width:82ch}
 <main id="main">
 <section class="hero" id="top">
   <div class="wrap">
-    <p class="pkg">dsh-plugin-runtime-gate <span aria-hidden="true">·</span> v0.1.3 <span aria-hidden="true">·</span> MIT</p>
+    <p class="pkg">dsh-plugin-runtime-gate <span aria-hidden="true">·</span> v0.1.4 <span aria-hidden="true">·</span> MIT</p>
     <h1>
       <span class="i18n-zh">在真实 DSH 里 <span class="grad">验证你的插件</span></span>
       <span class="i18n-en">Verify your plugin <span class="grad">in a real DSH runtime</span></span>
@@ -217,7 +217,7 @@ footer.site .fine{margin:14px 0 0; font-size:13px; max-width:82ch}
       <div class="pipe-step"><span class="n">02</span><strong><span class="i18n-zh">安装</span><span class="i18n-en">Install</span></strong><span><span class="i18n-zh">临时 DSH_HOME 中执行 dsh plugin add</span><span class="i18n-en">dsh plugin add in a temporary DSH_HOME</span></span></div>
       <div class="pipe-step"><span class="n">03</span><strong><span class="i18n-zh">注入探针</span><span class="i18n-en">Probe</span></strong><span><span class="i18n-zh">安装 runtime-gate probe 与 overlay</span><span class="i18n-en">Install runtime-gate probe and overlay</span></span></div>
       <div class="pipe-step"><span class="n">04</span><strong><span class="i18n-zh">真实运行</span><span class="i18n-en">Run</span></strong><span><span class="i18n-zh">headless agent loop + 回环 Mock LLM</span><span class="i18n-en">Headless agent loop + loopback mock LLM</span></span></div>
-      <div class="pipe-step"><span class="n">05</span><strong><span class="i18n-zh">断言</span><span class="i18n-en">Assert</span></strong><span><span class="i18n-zh">激活、7 个 Hook、工具往返、工作区与场景</span><span class="i18n-en">Activation, 7 hooks, tool round-trip, workspace and scenarios</span></span></div>
+      <div class="pipe-step"><span class="n">05</span><strong><span class="i18n-zh">断言</span><span class="i18n-en">Assert</span></strong><span><span class="i18n-zh">激活、Hook 与生命周期、工具/文件往返、工作区与场景</span><span class="i18n-en">Activation, hooks and lifecycle, tool/fs round-trips, workspace and scenarios</span></span></div>
       <div class="pipe-step"><span class="n">06</span><strong><span class="i18n-zh">证据</span><span class="i18n-en">Evidence</span></strong><span><span class="i18n-zh">输出 receipt / matrix 并清理临时目录</span><span class="i18n-en">Emit receipt / matrix and clean temporary dirs</span></span></div>
     </div>
   </div>
@@ -233,7 +233,7 @@ footer.site .fine{margin:14px 0 0; font-size:13px; max-width:82ch}
           <tr><td><span class="level">L0</span></td><td><span class="i18n-zh">读取打包后的 manifest 与 <code>engines.dsh</code> 声明</span><span class="i18n-en">Reads the packed manifest and <code>engines.dsh</code> declaration</span></td></tr>
           <tr><td><span class="level">L1</span></td><td><span class="i18n-zh">真实安装成功，bundle 被 profile 选中</span><span class="i18n-en">Real installation succeeds and the bundle is selected by the profile</span></td></tr>
           <tr><td><span class="level">L2</span></td><td><span class="i18n-zh">目标插件在 Loader 中激活（<code>state === 2</code> 且未 disabled）</span><span class="i18n-en">The target plugin activates in the Loader (<code>state === 2</code> and not disabled)</span></td></tr>
-          <tr><td><span class="level">L3</span></td><td><span class="i18n-zh">真实 headless loop 完成；7 个核心 Hook 全部经过；<code>gate_probe</code> 往返成功；工作区无意外变更</span><span class="i18n-en">Real headless loop completes; all 7 core hooks pass; <code>gate_probe</code> round-trip succeeds; no unexpected workspace changes</span></td></tr>
+          <tr><td><span class="level">L3</span></td><td><span class="i18n-zh">真实 headless loop 完成；11 个 agent/tool/fs/cwd Hook 与 11 个生命周期事件全部经过；内置 <code>write</code>/<code>edit</code> 与 <code>gate_probe</code> 往返成功；工作区无意外变更</span><span class="i18n-en">Real headless loop completes; 11 agent/tool/fs/cwd hooks and 11 lifecycle events pass; built-in <code>write</code>/<code>edit</code> and <code>gate_probe</code> round-trips succeed; no unexpected workspace changes</span></td></tr>
           <tr><td><span class="level">L4</span></td><td><span class="i18n-zh">作者声明的场景脚本与断言全部通过</span><span class="i18n-en">Every author-declared scenario script and assertion passes</span></td></tr>
           <tr><td><span class="level">L5</span></td><td><span class="i18n-zh"><code>dsh plugin remove</code> 后 profile 不再引用目标，且仍可正常启动</span><span class="i18n-en">After <code>dsh plugin remove</code> the profile no longer references the target and still boots</span></td></tr>
         </tbody>
@@ -246,8 +246,16 @@ footer.site .fine{margin:14px 0 0; font-size:13px; max-width:82ch}
   <div class="wrap">
     <h2><span class="i18n-zh">使用</span><span class="i18n-en">Usage</span></h2>
     <p class="sub"><span class="i18n-zh">未传 <code>--dsh</code> 时自动探测项目内 <code>@deepseek-ai/dsh</code>、DeepSeek Harness Desktop 与 <code>PATH</code> 上的 <code>dsh</code>。退出码：<code>0</code> 通过，<code>1</code> 失败，<code>2</code> 用法 / 环境错误，<code>3</code> 不确定。</span><span class="i18n-en">Without <code>--dsh</code>, it auto-detects <code>@deepseek-ai/dsh</code> in the project, DeepSeek Harness Desktop and <code>dsh</code> on <code>PATH</code>. Exit codes: <code>0</code> pass, <code>1</code> fail, <code>2</code> usage/environment error, <code>3</code> inconclusive.</span></p>
-    <pre><code># 通用验证（L0–L3；有场景配置时自动进入 L4）
+    <pre><code># 通用验证（L0–L3；有场景配置时自动进入 L4，.tgz 会读取包内配置）
 npx dsh-plugin-runtime-gate verify ./my-plugin --out runtime-gate-out
+npx dsh-plugin-runtime-gate verify ./my-plugin-1.0.0.tgz --full --json
+
+# 临时 exact-version 豁免、升级与伴生组合验证
+npx dsh-plugin-runtime-gate verify ./my-plugin.tgz --allow-version --full
+npx dsh-plugin-runtime-gate verify ./my-plugin-1.1.0.tgz --from ./my-plugin-1.0.0.tgz --with ./companion.tgz --full
+
+# 发布前锁定审核过的产物哈希
+npx dsh-plugin-runtime-gate verify ./my-plugin.tgz --expect-tarball-sha512 sha512-...
 
 # 含 L5 卸载检查、JSON 输出并写入本地注册表
 npx dsh-plugin-runtime-gate verify ./my-plugin --full --json --register --out runtime-gate-out

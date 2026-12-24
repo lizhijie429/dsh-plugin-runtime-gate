@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/lizhijie429/dsh-plugin-runtime-gate/blob/main/schema/receipt.v1.schema.json",
   "title": "DSH Runtime Gate receipt v1",
-  "description": "Hash-bound observation of one pack -> install -> isolated headless run -> uninstall verification.",
+  "description": "Hash-bound observation of one pack -> install -> isolated headless run -> composition/upgrade observations -> uninstall verification.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -133,6 +133,94 @@
             "string",
             "null"
           ]
+        },
+        "sourceGit": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "commit",
+                "dirty"
+              ],
+              "properties": {
+                "commit": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "dirty": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "upgradeFrom": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "version",
+                "tarballSha512",
+                "filesSha256",
+                "manifestKind",
+                "admitted",
+                "exempted"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "version": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "tarballSha512": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "filesSha256": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "manifestKind": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "bundle",
+                      "client",
+                      "plain"
+                    ]
+                  }
+                },
+                "admitted": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "exempted": {
+                  "type": "boolean"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     },
@@ -206,6 +294,15 @@
           "enum": [
             "dsh-install",
             "dsh-evaluator",
+            null
+          ]
+        },
+        "exempted": {
+          "type": "boolean"
+        },
+        "exemption": {
+          "enum": [
+            "temp-exact-version",
             null
           ]
         }
@@ -375,6 +472,133 @@
               }
             }
           }
+        },
+        "companions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "version",
+              "manifestKind",
+              "plain",
+              "clientOnly",
+              "tarballSha512",
+              "filesSha256",
+              "admitted",
+              "exempted",
+              "entryActive",
+              "activeEntries"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "manifestKind": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "bundle",
+                    "client",
+                    "plain"
+                  ]
+                }
+              },
+              "plain": {
+                "type": "boolean"
+              },
+              "clientOnly": {
+                "type": "boolean"
+              },
+              "tarballSha512": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "filesSha256": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "admitted": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "exempted": {
+                "type": "boolean"
+              },
+              "entryActive": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "activeEntries": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "composition": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "plugins",
+                "duplicateInsertIds",
+                "crossPluginOverrides",
+                "externalOverrides",
+                "selfOverrides"
+              ],
+              "properties": {
+                "plugins": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "duplicateInsertIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "crossPluginOverrides": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "externalOverrides": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "selfOverrides": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     },

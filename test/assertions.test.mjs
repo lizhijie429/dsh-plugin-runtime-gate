@@ -4,19 +4,19 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  GENERIC_PROBE_FILE, GENERIC_PROBE_MARKER, REQUIRED_HOOKS,
+  FS_HOOKS, GENERIC_FS_PROBE_FILE, GENERIC_PROBE_FILE, GENERIC_PROBE_MARKER, MODEL_HOOKS, REQUIRED_HOOKS, REQUIRED_LIFECYCLE_HOOKS, TOOL_HOOKS,
   diffSnapshots, evaluateGenericGate, evaluateActivation, evaluateScenario, evaluateUninstall,
   matchWorkspacePattern, parseHeadlessEvents, snapshotDirectory, summarizeRunEvents, targetEntries,
 } from '../lib/assertions.mjs'
 
 function fullHooks() {
-  return Object.fromEntries(REQUIRED_HOOKS.map(hook => [hook, 1]))
+  return Object.fromEntries([...REQUIRED_HOOKS, ...REQUIRED_LIFECYCLE_HOOKS].map(hook => [hook, 1]))
 }
 
 function makeObs(overrides = {}) {
   return {
     hooks: fullHooks(),
-    hookOrder: [...REQUIRED_HOOKS],
+    hookOrder: [...REQUIRED_HOOKS, ...REQUIRED_LIFECYCLE_HOOKS],
     probeCalls: [{ marker: GENERIC_PROBE_MARKER, filename: GENERIC_PROBE_FILE, callId: 'c1' }],
     toolResults: [{ name: 'gate_probe', callId: 'c1', isError: false }],
     loader: [{ id: 'demo', name: 'demo-plugin', disabled: false, state: 2, missingServices: [] }],
@@ -30,6 +30,10 @@ function makeObs(overrides = {}) {
 
 function makeRun(overrides = {}) {
   const events = overrides.events ?? [
+    { type: 'tool_call', callId: 'w1', tool: 'write', input: { file_path: GENERIC_FS_PROBE_FILE, content: 'runtime-gate\n' } },
+    { type: 'tool_result', callId: 'w1', status: 'completed', result: 'Created file' },
+    { type: 'tool_call', callId: 'e1', tool: 'edit', input: { file_path: GENERIC_FS_PROBE_FILE, old_string: 'runtime-gate', new_string: 'runtime-gate-edited' } },
+    { type: 'tool_result', callId: 'e1', status: 'completed', result: 'Edited file' },
     { type: 'tool_call', callId: 'c1', tool: 'gate_probe', input: { marker: GENERIC_PROBE_MARKER } },
     { type: 'tool_result', callId: 'c1', status: 'completed', result: 'gate probe ok' },
     { type: 'final', sessionId: 's1', reason: { kind: 'completed' }, text: 'Done.' },
@@ -40,7 +44,7 @@ function makeRun(overrides = {}) {
     events, ...summary,
     observations: makeObs(),
     workspaceChanges: [{ path: GENERIC_PROBE_FILE, kind: 'added' }],
-    mockState: { mainRequests: [{ tools: ['gate_probe', 'hello'], systemText: 'system gate prompt' }], missingTools: [], unexpectedRequests: [], auxiliaryRequests: 1 },
+    mockState: { mainRequests: [{ tools: ['write', 'edit', 'gate_probe', 'hello'], systemText: 'system gate prompt' }], missingTools: [], unexpectedRequests: [], auxiliaryRequests: 1 },
     ...overrides,
   }
 }
@@ -98,7 +102,7 @@ test('assertions: activation distinguishes active, missing, inactive, client-onl
 test('assertions: generic gate passes with full hooks, probe tool, marker and declared workspace change', () => {
   const checks = evaluateGenericGate({ run: makeRun(), observations: makeObs(), manifest, targetName: 'demo-plugin' })
   assert.ok(checks.every(item => item.status === 'pass'), JSON.stringify(checks.filter(item => item.status !== 'pass')))
-  assert.deepEqual(checks.map(item => item.id), ['L2.activate', 'L3.loop', 'L3.probe-tool', 'L3.hook-chain', 'L3.workspace', 'L3.runtime-errors'])
+  assert.deepEqual(checks.map(item => item.id), ['L2.activate', 'L3.loop', 'L3.probe-tool', 'L3.fs-chain', 'L3.hook-chain', 'L3.lifecycle', 'L3.workspace', 'L3.runtime-errors'])
 })
 
 test('assertions: generic gate reports swallowed next, missing probe, probe error and unexpected file', () => {
@@ -126,6 +130,42 @@ test('assertions: generic gate reports swallowed next, missing probe, probe erro
   assert.equal(evaluateGenericGate({ run: noMarker, observations: makeObs(), manifest, targetName: 'demo-plugin' }).find(item => item.id === 'L3.workspace').code, 'probe-marker-missing')
 })
 
+test('assertions: generic gate reports missing fs hook, missing lifecycle event and fs tool failure', () => {
+  const hooks = fullHooks(); delete hooks['fs/write-intent']
+  const missingFs = evaluateGenericGate({ run: makeRun(), observations: makeObs({ hooks }), manifest, targetName: 'demo-plugin' })
+  assert.equal(missingFs.find(item => item.id === 'L3.hook-chain').status, 'fail')
+  const fsCheck = missingFs.find(item => item.id === 'L3.fs-chain')
+  assert.equal(fsCheck.status, 'fail')
+  assert.equal(fsCheck.code, 'fs-hook-chain-broken')
+
+  const lifecycle = fullHooks(); delete lifecycle['agent/turn-stopping']
+  const missingLifecycle = evaluateGenericGate({ run: makeRun(), observations: makeObs({ hooks: lifecycle }), manifest, targetName: 'demo-plugin' }).find(item => item.id === 'L3.lifecycle')
+  assert.equal(missingLifecycle.status, 'fail')
+  assert.equal(missingLifecycle.code, 'lifecycle-event-missing')
+  assert.match(missingLifecycle.message, /agent\/turn-stopping/)
+
+  const runWithoutWrite = makeRun({ events: [
+    { type: 'tool_call', callId: 'e1', tool: 'edit', input: { file_path: GENERIC_FS_PROBE_FILE, old_string: 'a', new_string: 'b' } },
+    { type: 'tool_result', callId: 'e1', status: 'completed', result: 'Edited file' },
+    { type: 'tool_call', callId: 'c1', tool: 'gate_probe', input: { marker: GENERIC_PROBE_MARKER } },
+    { type: 'tool_result', callId: 'c1', status: 'completed', result: 'gate probe ok' },
+    { type: 'final', reason: { kind: 'completed' }, text: 'Done.' },
+  ], mockState: { mainRequests: [{ tools: ['edit', 'gate_probe'], systemText: 'system' }], missingTools: [{ index: 0, tool: 'write' }], unexpectedRequests: [], auxiliaryRequests: 1 } })
+  const fsTool = evaluateGenericGate({ run: runWithoutWrite, observations: makeObs(), manifest, targetName: 'demo-plugin' }).find(item => item.id === 'L3.fs-chain')
+  assert.equal(fsTool.status, 'fail')
+  assert.equal(fsTool.code, 'fs-tool-missing')
+})
+
+test('assertions: companion entries are checked at L2 when --with companions are supplied', () => {
+  const obs = makeObs({ loader: [{ id: 'demo', name: 'demo-plugin', disabled: false, state: 2, missingServices: [] }, { id: 'runtime-gate-companion-1', name: 'companion-plugin', disabled: false, state: 2, missingServices: [] }] })
+  const passed = evaluateGenericGate({ run: makeRun(), observations: obs, manifest, targetName: 'demo-plugin', companions: [{ name: 'companion-plugin', clientOnly: false }] })
+  assert.equal(passed.find(item => item.id === 'L2.companions').status, 'pass')
+  const missing = evaluateGenericGate({ run: makeRun(), observations: makeObs(), manifest, targetName: 'demo-plugin', companions: [{ name: 'companion-plugin', clientOnly: false }] })
+  assert.equal(missing.find(item => item.id === 'L2.companions').status, 'fail')
+  assert.equal(missing.find(item => item.id === 'L2.companions').code, 'companion-entry-inactive')
+  const clientOnly = evaluateGenericGate({ run: makeRun(), observations: makeObs(), manifest, targetName: 'demo-plugin', companions: [{ name: 'ui-plugin', clientOnly: true }] })
+  assert.equal(clientOnly.find(item => item.id === 'L2.companions').status, 'pass')
+})
 test('assertions: scenario expectations pass and pinpoint mismatches', () => {
   const scenario = {
     name: 'hello', prompt: 'p', timeoutSec: undefined,
@@ -186,11 +226,11 @@ test('assertions: a text-only scenario only requires hooks it can reach', () => 
     expect: { toolsAvailable: [], toolCalls: [], toolResultContains: undefined, systemPromptContains: [], workspaceChanges: ['tmp'], exitCode: 0, finalTextContains: 'Done.' },
   }
   const run = makeRun({ events: [{ type: 'final', reason: { kind: 'completed' }, text: 'Done.' }], workspaceChanges: [{ path: 'tmp', kind: 'added' }] })
-  const observations = makeObs({ hooks: { 'system-prompt/assemble': 1, 'agent/pre-step': 1, 'llm/stream': 1 } })
+  const observations = makeObs({ hooks: { 'system-prompt/assemble': 1, 'agent/pre-step': 1, 'agent/request': 1, 'llm/stream': 1 } })
   const checks = evaluateScenario({ scenario, run, observations, mockState: run.mockState })
   const hookCheck = checks.find(item => item.id === 'L4.scenario.text only.hook-chain')
   assert.equal(hookCheck.status, 'pass')
-  assert.deepEqual(hookCheck.evidence.required, ['system-prompt/assemble', 'agent/pre-step', 'llm/stream'])
+  assert.deepEqual(hookCheck.evidence.required, ['system-prompt/assemble', 'agent/pre-step', 'agent/request', 'llm/stream'])
   const missingModelHook = evaluateScenario({ scenario, run, observations: makeObs({ hooks: { 'system-prompt/assemble': 1 } }), mockState: run.mockState }).find(item => item.id === 'L4.scenario.text only.hook-chain')
   assert.equal(missingModelHook.status, 'fail')
   assert.match(missingModelHook.message, /agent\/pre-step/)

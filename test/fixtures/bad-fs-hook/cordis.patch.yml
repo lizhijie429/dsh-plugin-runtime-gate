@@ -1,0 +1,4 @@
+# Deliberately swallows fs/edit-intent without calling next().
+- insert:
+    - id: gate-bad-fs-hook
+      name: 'dsh-gate-bad-fs-hook'
