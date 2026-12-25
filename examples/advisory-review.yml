@@ -1,0 +1,50 @@
+# Example: advisory-first review evidence gate with pinned artifact identity.
+# Copy into your plugin repository and replace the placeholder paths/identities.
+# Advisory mode suppresses only verification fail/inconclusive; packaging/runtime setup errors still fail.
+name: plugin-review-evidence
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  runtime-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the publishable tarball
+        run: |
+          mkdir -p dist
+          npm pack --pack-destination dist
+
+      - name: Verify reviewed artifact (advisory)
+        id: gate
+        uses: lizhijie429/dsh-plugin-runtime-gate@v0.2.0
+        with:
+          plugin-path: dist/your-plugin-1.2.3.tgz
+          dsh-version: '0.3.0-rc.5'
+          full: 'true'
+          advisory: 'true'
+          expect-tarball-sha512: ${{ vars.REVIEWED_TARBALL_SHA512 }}
+          expect-files-sha256: ${{ vars.REVIEWED_FILES_SHA256 }}
+          out: runtime-gate-out
+
+      - name: Upload receipt evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-gate-evidence
+          path: runtime-gate-out
+
+      - name: Show evidence identity
+        run: |
+          echo "verdict=${{ steps.gate.outputs.verdict }}"
+          echo "highest-level=${{ steps.gate.outputs.highest-level }}"
+          echo "files-sha256=${{ steps.gate.outputs.files-sha256 }}"
+          echo "tarball-sha512=${{ steps.gate.outputs.tarball-sha512 }}"
+          echo "receipt-digest=${{ steps.gate.outputs.receipt-digest }}"

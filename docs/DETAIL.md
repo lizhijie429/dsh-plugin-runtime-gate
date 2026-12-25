@@ -1,6 +1,6 @@
 # dsh-plugin-runtime-gate — 实现细节
 
-本文描述 `0.1.6` 的架构、验证管线、隔离边界与测试策略。面向使用者的说明见根目录 `README.md` / `README.en.md`。
+本文描述 `0.2.0` 的架构、验证管线、隔离边界与测试策略。面向使用者的说明见根目录 `README.md` / `README.en.md`。
 
 ## 1. 总览
 
@@ -23,7 +23,7 @@
 | `lib/tar.mjs` | 零依赖 ustar+gzip 创建/读取、`filesSha256`、SRI SHA-512、读取 tar 内 manifest |
 | `lib/env.mjs` | 正向允许列表环境构造、Windows 系统根变量归一化/展开、PATH 前置、大小写不敏感读取 |
 | `lib/process.mjs` | 无 shell 子进程、有界尾部输出、超时进程树终止、诊断脱敏 |
-| `lib/runtime.mjs` | DSH Runtime Locator：npm 包、桌面 exe、桌面/ npm 垫片、版本探测与 `^0.3.0-rc.5` 基线 |
+| `lib/runtime.mjs` | DSH Runtime Locator：npm 包、桌面 exe、桌面/ npm 垫片、版本探测与 `^0.3.0-rc.4` 基线 |
 | `lib/pack.mjs` | `npm pack`（本地目录）、直接打包（已安装目录）、tarball 读取与产物哈希；返回解包 entries 供场景提取与补丁审计 |
 | `lib/probe.mjs` / `lib/probe-package.mjs` | 内部探针插件源码与内存生成 probe `.tgz` |
 | `lib/mock-llm.mjs` | 回环 Mock LLM，Messages SSE 协议，主/辅助请求区分与脚本状态 |
@@ -43,7 +43,7 @@
 ## 3. 验证管线（`verifyPlugin`）
 
 1. **解析运行时**：`resolveRuntime` 选择候选并读取 `--version`；显式指定不支持版本直接抛 `runtime-unsupported`（CLI 退出 2，不生成收据）。
-2. **打包与 L0 身份**：在 `os.tmpdir()/dsh-plugin-runtime-gate-*/pack` 中执行 `npm pack --json --pack-destination`（本地目录）或直接读取 `.tgz`；`--installed` 使用 `createTarGz` 直接打包目录（跳过 `node_modules`/`.git`，不执行生命周期脚本），并把内存中的 tar 写回临时 `pack/` 后交给 DSH 安装器。读取 tar 内 manifest，计算 `tarballSha512`/`filesSha256`，返回 `entries`。目录输入在可用时记录 `git rev-parse HEAD` 与 `git status --porcelain` 为 `sourceGit`。启用 `--expect-tarball-sha512`/`--expect-files-sha256`/`--expect-git-head` 时在安装前比较；`--expect-git-head` 除 commit 外还要求 `sourceGit.dirty === false`（否则 mismatch 为 `gitHeadDirty`）；不一致产生 `L0.expectations` fail 并跳过 L1–L5。
+2. **打包与 L0 身份**：在 `os.tmpdir()/dsh-plugin-runtime-gate-*/pack` 中执行 `npm pack --json --pack-destination`（本地目录）或直接读取 `.tgz`；`--installed` 使用 `createTarGz` 直接打包目录（跳过 `node_modules`/`.git`，不执行生命周期脚本），并把内存中的 tar 写回临时 `pack/` 后交给 DSH 安装器。读取 tar 内 manifest，计算 `tarballSha512`/`filesSha256`，返回 `entries`。目录输入在可用时记录 `git rev-parse HEAD` 与 `git status --porcelain` 为 `sourceGit`。启用 `--expect-tarball-sha512`/`--expect-files-sha256`/`--expect-git-head` 时在安装前比较；`--expect-git-head` 除 commit 外还要求 `sourceGit.dirty === false`（否则 mismatch 为 `gitHeadDirty`）；不一致产生 `L0.expectations` fail 并跳过 L1–L5。无论通过或失败，`L0.expectations.evidence` 都记录 `provided`、`expected`、`actual`、`mismatches` 与 `matched`，使收据自身绑定本次核对的审核值。
 3. **隔离目录**：创建 `home/`、`workspaces/`、`artifacts/`、`pack/`。所有 DSH 子进程使用 `DSH_HOME=<temp>/home`。
 4. **L1 安装（升级/豁免/伴生）**：`--from <old>` 先把旧版打入 `pack/upgrade-from/` 并安装到同一临时 profile，检查旧版 bundle 基线后写 `L1.upgrade-from`；随后安装目标。安装失败若被识别为兼容性拒绝，且显式传入 `--allow-version`，则在该临时 profile 中运行 `dsh plugin --profile headless allow-version <name@version> --dsh-version <exact> --accept-risk` 并重试一次 `add`；成功时 `declared = { admitted:false, exempted:true, exemption:'temp-exact-version' }` 并写 warning。bundle 目标必须出现在 `dsh.profile.bundles`（升级场景缺失代码为 `upgrade-bundle-dropped`）；读取 `profiles/headless/node_modules/<name>/package.json` 核对已安装版本。`--with <path>` 逐个打包并安装伴生插件到同一临时 profile，校验 bundle 选中，记录 `observations.companions`。最后运行 `auditComposition` 审计目标与伴生包的 bundle patch：重复 insert id 或跨插件覆盖使 `L1.composition` fail；外部/核心行覆盖与自覆盖进入 warnings 和 `observations.composition`。随后安装内存生成的 `dsh-runtime-gate-probe` 普通依赖。
 5. **Overlay 与 L4 配置发现**：写 `profile-overlay.yml`，`insert` 探针行 `id: runtime-gate-probe, name: 'dsh-runtime-gate-probe'`；若目标没有 `dsh.bundle`，再 `insert` 目标行 `id: runtime-gate-target, name: '<targetName>'`；`--with` 的 plain 伴生包以 `runtime-gate-companion-N` 行插入。L4 配置优先使用 `--config`，其次在目录输入中查找，最后从 tarball 的 `entries` 提取 `package/dsh-plugin-runtime-gate.config.json` 到 `pack/scenario-source/`；若配置声明 `profilePatch`，只允许包内相对路径并把对应 entry 提取到同一相对位置后再交给 `readScenarioConfig`。卸载检查使用仅含探针的 overlay。
@@ -71,7 +71,7 @@
 - 注册 `gate_probe` 工具：参数 `marker`，在工作区写 `gate-probe-<marker>.txt`，并清理通用脚本创建的 `gate-fs-probe.txt`，返回 `{ ok: true, text: 'gate probe ok' }`；输出 schema 与 render 符合 DSH 工具协议。
 - Loader 快照在 shutdown 阶段可能暂时为空；`persist` 保持上一份非空快照，避免把有效激活证据覆盖为空。
 
-`state` 数值来自对 DSH `0.3.0-rc.5` 的实测（rc.4 同值）（`2` 激活、`1` 等待/启动中、`3` 失败）；这是内部细节，DSH 升级需重新确认。缺服务检测使用 `Object.keys(fiber.inject).filter(name => fiber.ctx.get(name) === undefined)`。
+`state` 数值来自对 DSH `0.3.0-rc.4` 与 `0.3.0-rc.5` 的实测（两者同值）（`2` 激活、`1` 等待/启动中、`3` 失败）；这是内部细节，DSH 升级需重新确认。缺服务检测使用 `Object.keys(fiber.inject).filter(name => fiber.ctx.get(name) === undefined)`。
 
 ## 5. Mock LLM（`lib/mock-llm.mjs`）
 
@@ -95,7 +95,7 @@
 - `validateReceipt` 校验 schemaVersion/kind、runner/subject/runtime、`startedAt` 有效日期、`durationMs`、`declared`（含可选 `exempted`/`exemption`）、verdict/highestLevel、checks 的 level/status、observations/warnings/summary（含可选 `sourceGit`/`upgradeFrom`/`companions`/`composition` 形状）与 `receiptDigest` 一致性；`registry` 读取、`matrix --merge` 扫描、`buildMatrix` 与 `upsertReceipt` 均复用该校验，被篡改或摘要不符的收据会被忽略并记 warning（写入时直接拒绝）。
 - `classifyReceipt` 先判版本/平台/架构失配（`stale`），再判 `failed`/`inconclusive`，再判超龄（`aged`），最后根据是否含通过的 L4 检查与 `highestLevel` 给出 `verified-scenarios`/`verified-loop`/`boot-only`/`unverified`。
 - `buildMatrix` 以 `name|version|filesSha256` 聚合 subject；tuple key 为 `dshVersion|platform|arch|runnerVersion`，同一 tuple 保留 `startedAt` 较新的 cell；输出前移除内部 `tupleKey`。`declaredAdmitted` 与 `verdict/highestLevel` 独立，因此 `declared.admitted=false` + `exempted=true` 的收据在矩阵中显示 `Declared=rejected` 与 `Observed=pass@L3`。
-- `receiptDigest` 只证明收据内容完整性，不是签名；`subject.sourceGit`、`subject.upgradeFrom`、`upgrade` 对比与 `--expect-*` 为审核 SHA/产物对齐提供本地证据，npm provenance 仍由 registry 侧核验。
+- `receiptDigest` 只证明收据内容完整性，不是签名；`subject.sourceGit`、`subject.upgradeFrom`、`upgrade` 对比与 `--expect-*` 为审核 SHA/产物对齐提供本地证据，npm provenance 仍由 registry 侧核验。对外消费字段、`tarballSha512` 与 `filesSha256` 的跨模式语义、advisory 行为与推荐流程见 `docs/RECEIPT-CONSUMER-CONTRACT.md`。
 
 ## 8. Host 插件与设置页
 
@@ -150,17 +150,17 @@
   - `--installed` 模式对已安装形态目录直接打包并验证 L4，覆盖 Host 设置页触发的实际打包路径（不依赖 npm）。
   - `bad-hook`：监听器吞掉 `tools/pre-execute` 的 `next()` → `hook-chain-broken`，最高 L2。
   - `bad-fs-hook`：监听器吞掉 `fs/edit-intent` 的 `next()` → `L3.fs-chain` 为 `fs-hook-chain-broken` 且 `L3.hook-chain` 失败，证明扩展后的非核心 7 Hook 覆盖有效。
-  - tarball L4：把 `hello` 打成 tarball 后只传 `.tgz`，断言自动读取包内配置并达到 L4；同时正向验证 `--expect-tarball-sha512` / `--expect-files-sha256`。
-  - L0 身份失败：错误 tarball 哈希与错误 Git head 均在安装前失败并跳过 L1。
+  - tarball L4：把 `hello` 打成 tarball 后只传 `.tgz`，断言自动读取包内配置并达到 L4；同时正向验证 `--expect-tarball-sha512` / `--expect-files-sha256`，并断言 `L0.expectations.evidence` 的 `expected` / `actual` / `matched`。
+  - L0 身份失败：错误 tarball 哈希与错误 Git head 均在安装前失败并跳过 L1；失败收据同样记录 `expected` 与 `matched=false`。
   - `--allow-version`：`incompatible` fixture 在临时豁免后达到 `pass@L3`，`declared.admitted=false`、`exempted=true`，warning 记录临时豁免。
   - `--from` 升级：先安装旧版 0.9.0 再安装新版 1.0.0，断言 `L1.upgrade-from`、安装版本替换与 L5 卸载。
   - `--with` 伴生：把 plain companion 装入同一临时 profile，断言 `L1.companions`、`L1.composition`、`L2.companions` 通过且 `observations.companions[0].entryActive=true`。
   - `bad-file`：激活时写未声明的工作区文件 → `unexpected-workspace-change`，最高 L2；声明在 `activationWorkspaceChanges` 中的激活脚手架（如 `dsh-root-temp-guard` 的 `.gitignore` / `tmp`）放行，但探针文件仍必须创建。
-- 新增单元回归：打包失败收据不含本机绝对路径、`activationWorkspaceChanges` 放行与部分声明拒绝、纯文本场景的 Hook 范围、Host 透传非默认 `keepHistory`。
+- 新增单元回归：打包失败收据不含本机绝对路径、`activationWorkspaceChanges` 放行与部分声明拒绝、纯文本场景的 Hook 范围、Host 透传非默认 `keepHistory`、CLI `--advisory` 对正常验证生成的 fail/inconclusive 收据与矩阵映射为 0，打包失败（`L0.pack` / `upgrade-from-pack-failed` / `companion-pack-failed`）仍写出诊断收据但退出 2；`matrix --merge` 缺路径或无有效收据退出 2。
   - `crash`：`apply` 抛错 → Loader `state === 3` → `entry-inactive`，最高 L1。
   - `incompatible`：`engines.dsh: 0.2.2-rc.5` → 官方安装器拒绝 → `declared-incompatible`，最高 L0。
 - **打包检查**（`scripts/check-pack.mjs`）：真实 `npm pack` 后解包检查必需文件、禁止目录（`test/`、`scripts/`、`docs/`、`.github/`、`tmp/` 等不进入发布物）与文本文件无 BOM。
-- **GitHub Action 与 CI/发布**：根 `action.yml` 是可复用 composite Action，安装 DSH/pnpm、运行 `verify --json --out`、上传证据并输出 verdict/level/receipt/exit-code。`.github/workflows/test.yml` 在 Ubuntu 安装 `@deepseek-ai/dsh@0.3.0-rc.5` + `pnpm@11` 后执行 `npm test`（真实集成测试实际运行）与 `npm run pack:check`，Windows 跑单测与 pack check（集成自动 skip）。`publish.yml` 同样安装 DSH 并运行真实集成门禁，再执行 Trusted Publishing（`id-token: write`、npm 11、tag/版本校验、已发布跳过、`npm publish --provenance --access public`）。
+- **GitHub Action 与 CI/发布**：根 `action.yml` 是可复用 composite Action，默认安装 DSH/pnpm、运行 `verify --json --out`、上传证据并输出 verdict/level/receipt/exit-code 与 `files-sha256`/`tarball-sha512`/`receipt-digest`；`advisory` 输入仅对正常验证生成的 fail/inconclusive 收据放行，打包/运行时等 setup 错误仍失败；Action `exit-code` 输出描述明确 advisory 模式下需结合 `verdict` 读取。`.github/workflows/test.yml` 在 Ubuntu 用 DSH `0.3.0-rc.4` 与 `0.3.0-rc.5` 两个版本分别安装 `@deepseek-ai/dsh@${{ matrix.dsh }}` + `pnpm@11` 后执行 `npm test`（真实集成测试实际运行）与 `npm run pack:check`，Windows 跑单测与 pack check（集成自动 skip）。`publish.yml` 安装 DSH `0.3.0-rc.5` 并运行真实集成门禁，再执行 Trusted Publishing（`id-token: write`、npm 11、tag/版本校验、已发布跳过、`npm publish --provenance --access public`）。
 
 ## 10. 已知设计取舍
 
@@ -168,7 +168,7 @@
 - **临时豁免只存在临时 profile**：`--allow-version` 调用 DSH 自己的 `allow-version --accept-risk` 写入临时 profile 的兼容性豁免文件，不触碰真实 `DSH_HOME`；收据保留 `admitted:false`，避免把“被官方拒绝但实测可跑”误写成声明通过。
 - **升级与伴生验证的边界**：`--from` 与 `--with` 仍全部发生在全新临时 profile 中；不验证真实用户 profile 的迁移，也不推断未传 `--with` 的其他插件组合。
 - **组合审计采用保守的结构化行解析**：按 DSH 0.3.0-rc.5 的 `PatchOptions` 识别顶层 `- id:` 覆盖/禁用与 `- insert:` 行及其 `group: true` 子行，同时兼容旧块式 `- update:`/`- remove:`；普通行 config 内部的数据列表 `id` 会被忽略。这不是完整 YAML 解析器，flow 写法等解析不到的写法会漏报而不是误报。外部/核心行覆盖仅作 warning，不武断视为错误。
-- **旧版本运行时不支持**：`^0.3.0-rc.5` 基线由 `engines.dsh` 与运行时过滤器共同强制；社区若需 rc.4/0.2.x 证据必须在对应运行时重新实测后才能放宽，不能用文档承诺替代。
+- **旧版本运行时不支持**：`^0.3.0-rc.4` 基线由 `engines.dsh` 与运行时过滤器共同强制；已用真实 DSH 0.3.0-rc.4 与 0.3.0-rc.5 实测验证，0.2.x 仍明确拒绝；未来新的 rc/稳定版仍需在对应运行时重新实测后才能宣称兼容。
 - **直接打包已安装目录**：Host 设置页只有已安装内容且可能没有 npm，因此用 `--installed` 直接构造 tar（跳过 `node_modules`/`.git`）；CLI 对作者目录仍使用 `npm pack` 以尊重发布白名单与 prepack。
 - **不实现构建许可自动授予**：pnpm 构建脚本被阻止时只识别为 `build-script-blocked`，避免在验证中自动放宽供应链安全策略。
 - **纯客户端插件不判 pass**：headless 无法覆盖 UI；宁可 inconclusive 也不虚报通过。

@@ -53,6 +53,10 @@ inputs:
     description: 'Expected Git commit for directory inputs; fails at L0 on mismatch.'
     required: false
     default: ''
+  advisory:
+    description: 'Do not fail the workflow for a produced verification fail/inconclusive receipt; packaging/runtime setup errors still fail (true/false).'
+    required: false
+    default: 'false'
   out:
     description: 'Directory receiving receipt.json and summary.md.'
     required: false
@@ -80,8 +84,17 @@ outputs:
     description: 'Path to the receipt.json written by the action.'
     value: ${{ steps.verify.outputs.receipt-path }}
   exit-code:
-    description: 'Verification exit code (0 pass, 1 fail, 2 setup error, 3 inconclusive).'
+    description: 'Verification process exit code (0 pass, 1 fail, 2 setup error, 3 inconclusive); with advisory=true a produced fail/inconclusive result exits 0, so read verdict from the receipt.'
     value: ${{ steps.verify.outputs.exit-code }}
+  files-sha256:
+    description: 'Packed files SHA-256 digest from the receipt subject (empty when unavailable).'
+    value: ${{ steps.verify.outputs.files-sha256 }}
+  tarball-sha512:
+    description: 'Tarball SHA-512 SRI from the receipt subject (empty when unavailable).'
+    value: ${{ steps.verify.outputs.tarball-sha512 }}
+  receipt-digest:
+    description: 'Canonical receipt integrity digest (sha256:...); integrity only, not a signature.'
+    value: ${{ steps.verify.outputs.receipt-digest }}
 runs:
   using: composite
   steps:
@@ -101,6 +114,7 @@ runs:
         INPUT_FULL: ${{ inputs.full }}
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_ALLOW_VERSION: ${{ inputs.allow-version }}
+        INPUT_ADVISORY: ${{ inputs.advisory }}
         INPUT_UPGRADE_FROM: ${{ inputs.upgrade-from }}
         INPUT_EXPECT_TARBALL_SHA512: ${{ inputs.expect-tarball-sha512 }}
         INPUT_EXPECT_FILES_SHA256: ${{ inputs.expect-files-sha256 }}
@@ -117,11 +131,13 @@ runs:
         INPUT_SKIP_DSH_INSTALL="${INPUT_SKIP_DSH_INSTALL:-false}"
         INPUT_REGISTER="${INPUT_REGISTER:-false}"
         INPUT_ALLOW_VERSION="${INPUT_ALLOW_VERSION:-false}"
+        INPUT_ADVISORY="${INPUT_ADVISORY:-false}"
         mkdir -p "$INPUT_OUT"
         args=(verify "$INPUT_PLUGIN_PATH" --json --out "$INPUT_OUT")
         if [ "$INPUT_FULL" = "true" ]; then args+=(--full); fi
         if [ -n "$INPUT_CONFIG" ]; then args+=(--config "$INPUT_CONFIG"); fi
         if [ "$INPUT_ALLOW_VERSION" = "true" ]; then args+=(--allow-version); fi
+        if [ "$INPUT_ADVISORY" = "true" ]; then args+=(--advisory); fi
         if [ -n "$INPUT_UPGRADE_FROM" ]; then args+=(--from "$INPUT_UPGRADE_FROM"); fi
         if [ -n "$INPUT_EXPECT_TARBALL_SHA512" ]; then args+=(--expect-tarball-sha512 "$INPUT_EXPECT_TARBALL_SHA512"); fi
         if [ -n "$INPUT_EXPECT_FILES_SHA256" ]; then args+=(--expect-files-sha256 "$INPUT_EXPECT_FILES_SHA256"); fi
@@ -148,11 +164,17 @@ runs:
         cat "$captured"
         verdict=$(node -e "try{const r=JSON.parse(require('node:fs').readFileSync(process.argv[1],'utf8'));process.stdout.write(String(r.verdict||'error'))}catch{process.stdout.write('error')}" "$receipt" 2>/dev/null || printf 'error')
         level=$(node -e "try{const r=JSON.parse(require('node:fs').readFileSync(process.argv[1],'utf8'));process.stdout.write(String(r.highestLevel||'none'))}catch{process.stdout.write('none')}" "$receipt" 2>/dev/null || printf 'none')
+        files_digest=$(node -e "try{const r=JSON.parse(require('node:fs').readFileSync(process.argv[1],'utf8'));process.stdout.write(String(r.subject?.filesSha256||''))}catch{}" "$receipt" 2>/dev/null || true)
+        tarball_digest=$(node -e "try{const r=JSON.parse(require('node:fs').readFileSync(process.argv[1],'utf8'));process.stdout.write(String(r.subject?.tarballSha512||''))}catch{}" "$receipt" 2>/dev/null || true)
+        receipt_digest=$(node -e "try{const r=JSON.parse(require('node:fs').readFileSync(process.argv[1],'utf8'));process.stdout.write(String(r.receiptDigest||''))}catch{}" "$receipt" 2>/dev/null || true)
         {
           echo "verdict=$verdict"
           echo "highest-level=$level"
           echo "exit-code=$code"
           echo "receipt-path=$receipt"
+          echo "files-sha256=$files_digest"
+          echo "tarball-sha512=$tarball_digest"
+          echo "receipt-digest=$receipt_digest"
         } >> "$GITHUB_OUTPUT"
         exit 0
     - name: Upload Runtime Gate evidence
@@ -165,4 +187,14 @@ runs:
     - name: Enforce Runtime Gate verdict
       if: always()
       shell: bash
-      run: exit ${{ steps.verify.outputs.exit-code }}
+      env:
+        RUNTIME_GATE_EXIT: ${{ steps.verify.outputs.exit-code }}
+        RUNTIME_GATE_ADVISORY: ${{ inputs.advisory }}
+      run: |
+        code="${RUNTIME_GATE_EXIT:-2}"
+        if [ "$code" = "0" ]; then exit 0; fi
+        if [ "$RUNTIME_GATE_ADVISORY" = "true" ] && { [ "$code" = "1" ] || [ "$code" = "3" ]; }; then
+          echo "::notice::Runtime Gate advisory run produced verdict exit code $code; not failing the job."
+          exit 0
+        fi
+        exit "$code"

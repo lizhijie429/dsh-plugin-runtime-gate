@@ -11,7 +11,7 @@ function writeFakeDsh(packageDir, version) {
   fs.writeFileSync(path.join(packageDir, 'lib', 'bin.js'), 'process.stdout.write(' + JSON.stringify(version + '\n') + ')\n')
 }
 
-test('runtime: semver parsing and ^0.3.0-rc.5 baseline', () => {
+test('runtime: semver parsing and ^0.3.0-rc.4 baseline', () => {
   assert.deepEqual(parseSemver('0.3.0-rc.5'), { major: 0, minor: 3, patch: 0, pre: ['rc', 5] })
   assert.equal(parseSemver('not-a-version'), undefined)
   assert.ok(compareSemver('0.3.0', '0.3.0-rc.5') > 0)
@@ -19,8 +19,8 @@ test('runtime: semver parsing and ^0.3.0-rc.5 baseline', () => {
   assert.ok(compareSemver('0.3.0-rc.3', '0.3.0-rc.5') < 0)
   assert.equal(parseVersionFromText('dsh 0.3.0-rc.5\n'), '0.3.0-rc.5')
   assert.equal(parseVersionFromText('prefix 0.3.1 text'), '0.3.1')
-  for (const version of ['0.3.0-rc.5', '0.3.0', '0.3.1-alpha.0', '0.3.9']) assert.equal(isSupportedDshVersion(version), true, version)
-  for (const version of ['0.2.2-rc.5', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-beta.9', '0.3.0-0', '0.4.0', '1.0.0', 'garbage', '']) assert.equal(isSupportedDshVersion(version), false, version)
+  for (const version of ['0.3.0-rc.4', '0.3.0-rc.5', '0.3.0', '0.3.1-alpha.0', '0.3.9']) assert.equal(isSupportedDshVersion(version), true, version)
+  for (const version of ['0.2.2-rc.5', '0.3.0-rc.3', '0.3.0-beta.9', '0.3.0-0', '0.4.0', '1.0.0', 'garbage', '']) assert.equal(isSupportedDshVersion(version), false, version)
 })
 
 test('runtime: resolves npm package dir, package.json and bin.js paths', async () => {
@@ -54,6 +54,9 @@ test('runtime: rejects unsupported explicit runtime and accepts version matching
     const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot }
     const matched = await resolveRuntime({ dsh: '0.3.0-rc.5', cwd: project, pluginDir: project, env })
     assert.equal(matched.version, '0.3.0-rc.5')
+    writeFakeDsh(pkg, '0.3.0-rc.4')
+    const rc4 = await resolveRuntime({ dsh: pkg, cwd: project, env })
+    assert.equal(rc4.version, '0.3.0-rc.4')
     writeFakeDsh(pkg, '0.2.2-rc.5')
     await assert.rejects(() => resolveRuntime({ dsh: pkg, cwd: project, env }), error => error.code === 'runtime-unsupported')
     await assert.rejects(() => resolveRuntime({ dsh: '0.2.2-rc.5', cwd: project, pluginDir: project, env }), error => error.code === 'runtime-unsupported')

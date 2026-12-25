@@ -24,7 +24,7 @@ test('manifest: package identity, exports, files whitelist and DSH bundle/client
   assert.ok(fs.existsSync(path.join(ROOT, manifest.icon)))
   for (const item of ['index.mjs', 'bin', 'lib', 'vendor', 'locale/*.json', 'assets', 'schema', 'examples', 'cordis.patch.yml', 'README.md', 'README.en.md', 'CHANGELOG.md', 'LICENSE']) assert.ok(manifest.files.includes(item), 'files whitelist missing ' + item)
   assert.equal(manifest.engines.node, '>=24.9')
-  assert.equal(manifest.engines.dsh, '^0.3.0-rc.5')
+  assert.equal(manifest.engines.dsh, '^0.3.0-rc.4')
   assert.equal(manifest.dsh.manifestVersion, 1)
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
   assert.equal(manifest.dsh.client.platform, 'web')
@@ -102,7 +102,7 @@ test('manifest: authored text files are BOM-free UTF-8 and JSON files parse', ()
 })
 
 test('manifest: documented entry points and schemas exist', () => {
-  for (const rel of ['index.mjs', 'lib/client.js', 'lib/cli.mjs', 'lib/verify.mjs', 'lib/composition.mjs', 'action.yml', 'README.md', 'README.en.md', 'CHANGELOG.md', 'LICENSE', 'docs/DETAIL.md', 'schema/receipt.v1.schema.json', 'schema/matrix.v1.schema.json', 'schema/scenario.v1.schema.json', 'examples/dsh-plugin-runtime-gate.config.json', 'scripts/check-pack.mjs', 'test/fixtures/companion/package.json', 'test/fixtures/bad-fs-hook/package.json']) {
+  for (const rel of ['index.mjs', 'lib/client.js', 'lib/cli.mjs', 'lib/verify.mjs', 'lib/composition.mjs', 'action.yml', 'README.md', 'README.en.md', 'CHANGELOG.md', 'LICENSE', 'docs/DETAIL.md', 'docs/RECEIPT-CONSUMER-CONTRACT.md', 'schema/receipt.v1.schema.json', 'schema/matrix.v1.schema.json', 'schema/scenario.v1.schema.json', 'examples/dsh-plugin-runtime-gate.config.json', 'examples/advisory-review.yml', 'scripts/check-pack.mjs', 'test/fixtures/companion/package.json', 'test/fixtures/bad-fs-hook/package.json']) {
     assert.ok(fs.existsSync(path.join(ROOT, rel)), 'missing ' + rel)
   }
 })
@@ -151,7 +151,8 @@ test('manifest: CI and npm Trusted Publishing workflows match the release contra
   assert.match(testWorkflow, /ubuntu-latest/)
   assert.match(testWorkflow, /windows-latest/)
   assert.match(testWorkflow, /node: \[24\]/)
-  assert.match(testWorkflow, /npm install --global @deepseek-ai\/dsh@0\.3\.0-rc\.5 pnpm@11/)
+  assert.ok(testWorkflow.includes("dsh: ['0.3.0-rc.4', '0.3.0-rc.5']"), 'CI must cover both supported DSH versions')
+  assert.ok(testWorkflow.includes('npm install --global "@deepseek-ai/dsh@${{ matrix.dsh }}" pnpm@11'), 'CI must install the matrix DSH version')
   const action = fs.readFileSync(path.join(ROOT, 'action.yml'), 'utf8')
   assert.match(action, /^name: 'DSH Runtime Gate'$/m)
   assert.match(action, /using: composite/)
@@ -161,6 +162,13 @@ test('manifest: CI and npm Trusted Publishing workflows match the release contra
   assert.match(action, /companions:/)
   assert.match(action, /actions\/upload-artifact@v4/)
   assert.match(action, /steps\.verify\.outputs\.exit-code/)
+  assert.match(action, /read verdict from the receipt/, 'exit-code output description must clarify advisory semantics')
+  assert.match(action, /advisory:/)
+  assert.match(action, /INPUT_ADVISORY/)
+  assert.match(action, /RUNTIME_GATE_ADVISORY/)
+  assert.match(action, /files-sha256:/)
+  assert.match(action, /tarball-sha512:/)
+  assert.match(action, /receipt-digest:/)
   assert.equal(fs.existsSync(path.join(ROOT, '.npmrc')), false, 'publish tokens must not be committed')
   assert.equal(manifest.files.some(item => item.startsWith('.github')), false, '.github must stay out of the published files whitelist')
 })

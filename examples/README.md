@@ -1,6 +1,7 @@
 # Examples
 
 - `dsh-plugin-runtime-gate.config.json` — copy to the root of your plugin as `dsh-plugin-runtime-gate.config.json` to opt into L4 author-declared scenarios.
+- `advisory-review.yml` — example GitHub Actions workflow that builds the publishable tarball, runs Runtime Gate in advisory mode with pinned artifact digests, uploads the receipt evidence and prints the machine-readable identity outputs.
 
 When verifying a `.tgz`, the same `package/dsh-plugin-runtime-gate.config.json` is read from inside the tarball automatically (an explicit `--config` still wins); any `profilePatch` must be a package-relative path inside the tarball. Top-level optional `activationWorkspaceChanges` declares activation scaffolding; keep those globs narrow because they relax the generic activation workspace check.
 

@@ -19,7 +19,7 @@ const REQUIRED_PACKED = [
   'vendor/README.md', 'vendor/cosmokit/index.mjs', 'vendor/schemastery/index.mjs',
   'locale/zh.json', 'locale/en.json', 'assets/icon.svg',
   'schema/receipt.v1.schema.json', 'schema/matrix.v1.schema.json', 'schema/scenario.v1.schema.json',
-  'examples/dsh-plugin-runtime-gate.config.json', 'examples/README.md',
+  'examples/dsh-plugin-runtime-gate.config.json', 'examples/README.md', 'examples/advisory-review.yml',
 ]
 const FORBIDDEN_PREFIXES = ['test/', 'scripts/', 'docs/', '.github/', 'tmp/', 'node_modules/', '.git/']
 const TEXT_EXTENSIONS = new Set(['.js', '.mjs', '.json', '.md', '.yml', '.yaml', '.svg', '.txt'])
@@ -31,7 +31,7 @@ try {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
   if (manifest.name !== 'dsh-plugin-runtime-gate') fail('unexpected package name: ' + manifest.name)
   if (!manifest.bin || manifest.bin['dsh-plugin-runtime-gate'] !== './bin/dsh-plugin-runtime-gate.mjs') fail('bin mapping is wrong')
-  if (manifest.engines?.dsh !== '^0.3.0-rc.5') fail('engines.dsh baseline changed without review')
+  if (manifest.engines?.dsh !== '^0.3.0-rc.4') fail('engines.dsh baseline changed without review')
   if (manifest.dsh?.manifestVersion !== 1 || manifest.dsh?.bundle?.patch !== './cordis.patch.yml') fail('dsh.bundle.patch declaration is wrong')
   if (manifest.dsh?.client?.platform !== 'web') fail('dsh.client.platform must be web')
   const packed = await packPlugin(ROOT, { tempDir, env: process.env, ignoreScripts: true })

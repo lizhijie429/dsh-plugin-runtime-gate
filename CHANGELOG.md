@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 — 2026-12-25
+
+- **Receipt consumer contract**: added `docs/RECEIPT-CONSUMER-CONTRACT.md` defining the stable identity fields, `tarballSha512` vs cross-mode `filesSha256` semantics, `receiptDigest` integrity limits, advisory behavior and recommended review/listing/install consumption flows.
+- **Self-contained audit expectations**: `L0.expectations.evidence` now records `expected`, `actual`, `mismatches` and `matched` (alongside `provided`) so a receipt binds the exact reviewed values supplied to the run.
+- **Advisory-first operation**: CLI `--advisory` keeps the real verdict in a produced verification receipt/matrix but exits 0 for `fail`/`inconclusive`; under `--advisory`, packaging failures (`L0.pack`, `upgrade-from-pack-failed`, `companion-pack-failed`) still write their diagnostic receipt but exit 2, as do usage/runtime setup errors (strict runs keep their existing exit 1 fail behavior). `matrix --merge` now requires existing paths and at least one valid receipt (exit 2 otherwise). The composite Action gains `advisory`, `files-sha256`, `tarball-sha512` and `receipt-digest` inputs/outputs, a runnable `examples/advisory-review.yml`, and clarified `exit-code` output semantics for advisory runs.
+- **DSH baseline widened with real evidence**: `engines.dsh` and the runtime locator now accept `^0.3.0-rc.4`; real-DSH integration tests pass against both `0.3.0-rc.4` and `0.3.0-rc.5`, and the Ubuntu CI matrix installs both versions. `0.2.2-rc.x` remains rejected.
+- **Docs**: README/README.en/CHANGELOG/DETAIL updated for the new baseline, advisory semantics and receipt contract.
+- **Tests**: 107 tests pass against both real DSH `0.3.0-rc.4` and `0.3.0-rc.5` (integration included, 0 skipped); `pack:check` passes for 46 packed files.
+
 ## 0.1.6 — 2026-12-25
 
 - **Plugin details render the packaged README**: the locale metadata already omitted `meta.detail`, so DSH falls back to `README.md`; this release adds a manifest regression for that contract and appends sibling-plugin title links to the end of `README.md` / `README.en.md` (DSH Task Notifier, Temp file, Push Privacy Guard GitHub repositories).

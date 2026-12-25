@@ -19,6 +19,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         node: [24]
+        dsh: ['0.3.0-rc.4', '0.3.0-rc.5']
+        exclude:
+          - os: windows-latest
+            dsh: '0.3.0-rc.4'
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -26,13 +30,13 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       # The plugin has zero runtime npm dependencies and ships vendored copies.
-      # Ubuntu installs the exact DSH runtime so the real-DSH integration tests run
-      # in CI; Windows still runs unit tests plus pack:check (integration auto-skips
-      # when no supported DSH runtime is present).
+      # Ubuntu installs each supported DSH version so the real-DSH integration
+      # tests run against every declared baseline in CI; Windows still runs unit
+      # tests plus pack:check (integration auto-skips without a DSH runtime there).
       - name: Install DSH runtime for real integration tests (Ubuntu)
         if: runner.os == 'Linux'
         shell: bash
-        run: npm install --global @deepseek-ai/dsh@0.3.0-rc.5 pnpm@11
+        run: npm install --global "@deepseek-ai/dsh@${{ matrix.dsh }}" pnpm@11
       - name: Run unit and integration tests
         run: npm test
       - name: Validate the packed file list

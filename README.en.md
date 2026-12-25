@@ -14,11 +14,23 @@ Runtime verification gate and compatibility matrix for DSH plugins. It installs 
 - Supports author-declared L4 scenarios in `dsh-plugin-runtime-gate.config.json`: scripted tool/text turns with assertions on offered tools, tool calls and inputs, tool results, system prompt fragments, workspace globs, exit code and final text. `.tgz` input automatically reads the packaged config (including a package-relative `profilePatch`); optional top-level `activationWorkspaceChanges` declares deliberate activation scaffolding and broad wildcard globs are warned about.
 - Separates declared admission from observed behavior. Opt-in `--allow-version` grants DSH's exact-version exemption only inside the temporary profile (`--accept-risk`), then continues the real loop so a receipt can record `declared.admitted: false`, `exempted: true` and an observed `pass@L3`.
 - `--from <old>` verifies upgrade behavior (previous artifact installed first, installed version replacement, bundle row not dropped); repeatable `--with <path>` installs companions into the same temporary profile, checks companion activation and audits bundle patch files for duplicate insert ids and cross-plugin overrides (`lib/composition.mjs`).
-- Records `subject.sourceGit {commit, dirty}` for directory inputs; `--expect-tarball-sha512`, `--expect-files-sha256` and `--expect-git-head` fail at L0 before any install when the artifact identity differs from the reviewed one.
+- Records `subject.sourceGit {commit, dirty}` for directory inputs; `--expect-tarball-sha512`, `--expect-files-sha256` and `--expect-git-head` fail at L0 before any install when the artifact identity differs from the reviewed one. The `L0.expectations` evidence records `expected`, `actual`, `mismatches` and `matched` so a passing receipt binds the reviewed identity it was checked against.
 - `--full` adds L5: `dsh plugin remove` must leave the profile bootable and the target loader entry absent.
 - Writes `receipt.json` / `summary.md` per run and `matrix.json` / `matrix.md` across runtimes; optionally updates `$DSH_HOME/runtime-gate/registry.json`.
 - The DSH settings section **Runtime Gate** (`运行时门禁`) shows installed third-party plugins, status/staleness, latest evidence and explicit re-verify / copy-command actions.
-- Root `action.yml` is a reusable composite GitHub Action that installs DSH/pnpm, runs verification, uploads evidence and exposes verdict/level/receipt outputs; this repository's Ubuntu CI and publish gate install DSH `0.3.0-rc.5` so the real-DSH integration suite runs.
+- Root `action.yml` is a reusable composite GitHub Action that installs DSH/pnpm, runs verification, uploads evidence and exposes verdict/level/receipt plus `files-sha256` / `tarball-sha512` / `receipt-digest` outputs; this repository's Ubuntu CI runs the real-DSH integration suite against both `0.3.0-rc.4` and `0.3.0-rc.5`, and the publish gate runs it against `0.3.0-rc.5`.
+- Advisory-first operation: CLI `--advisory` and Action `advisory: 'true'` keep the real `verdict` in the receipt but exit 0 for a produced verification `fail`/`inconclusive` result; packaging, usage and runtime setup errors still exit 2. Action example: [`examples/advisory-review.yml`](examples/advisory-review.yml).
+
+## Receipt consumer contract
+
+Receipts are self-contained evidence for CI, review queues and listing tools, with two distinct identity digests:
+
+- `tarballSha512` (SRI) identifies the exact tarball bytes verified. A Host/`--installed` direct repack produces different tarball bytes and must not be compared with npm `dist.integrity`.
+- `filesSha256` is a deterministic digest over sorted relative paths, lengths and per-file SHA-256; it stays stable across `npm pack`, provided tarball and installed-dir modes. Use it to compare reviewed content with installed content.
+- `receiptDigest` is an integrity checksum, not a signature; it changes on every run because it covers timestamps and observations.
+- The receipt carries no npm provenance, repository URL, workflow or review decision; those stay with the publishing/listing layer.
+
+The full field table, review-time/listing-time/install-time consumption flows and additive v1 versioning policy live in [`docs/RECEIPT-CONSUMER-CONTRACT.md`](https://github.com/lizhijie429/dsh-plugin-runtime-gate/blob/main/docs/RECEIPT-CONSUMER-CONTRACT.md).
 
 ## What it does not do
 
@@ -29,8 +41,8 @@ Runtime verification gate and compatibility matrix for DSH plugins. It installs 
 
 ## Requirements
 
-- DSH `^0.3.0-rc.5` (verified against `0.3.0-rc.5`). Older versions such as `0.3.0-rc.4` and `0.2.2-rc.5` are filtered out.
-- CLI runtime Node.js `>=24.9`. Note DSH `0.3.0-rc.5` itself requires Node `^24.22.3 || >=26.13.1`; the bundled DeepSeek Harness Desktop runtime satisfies that.
+- DSH `^0.3.0-rc.4` (verified against both `0.3.0-rc.4` and `0.3.0-rc.5`). Older versions such as `0.2.2-rc.5` are filtered out.
+- CLI runtime Node.js `>=24.9`. Note DSH `0.3.0-rc.4`/`0.3.0-rc.5` itself requires Node `^24.22.3 || >=26.13.1`; the bundled DeepSeek Harness Desktop runtime satisfies that.
 - Local directory packing needs `npm`. DSH Desktop CLI provides its own pnpm; npm-installed DSH needs `pnpm` on `PATH` for `plugin add`.
 
 ## Install
@@ -65,6 +77,9 @@ npx dsh-plugin-runtime-gate verify ./my-plugin-1.1.0.tgz --from ./my-plugin-1.0.
 # Release gate: refuse artifacts whose bytes differ from the reviewed hashes
 npx dsh-plugin-runtime-gate verify ./my-plugin.tgz --expect-tarball-sha512 sha512-... --expect-files-sha256 sha256:...
 
+# Advisory run: still emit the real fail/inconclusive verification receipt, but exit 0; packaging/setup errors still exit 2
+npx dsh-plugin-runtime-gate verify ./my-plugin.tgz --expect-tarball-sha512 sha512-... --advisory --json --out runtime-gate-out
+
 # Explicit desktop runtime (Windows example)
 npx dsh-plugin-runtime-gate verify ./my-plugin --dsh "D:\Program Files\DeepSeek Harness\DeepSeek Harness.exe" --full
 
@@ -93,6 +108,7 @@ Commands: `verify [plugin]`, `matrix [plugin]`, `runtime`, `help`.
 | `--expect-tarball-sha512 <sri>` | Fail at L0 unless the packed tarball matches the expected SHA-512 SRI |
 | `--expect-files-sha256 <digest>` | Fail at L0 unless the packed file digest matches |
 | `--expect-git-head <commit>` | Fail at L0 unless a directory input is at the expected Git commit and has a clean worktree (`sourceGit.dirty === false`) |
+| `--advisory` | Exit 0 for a produced verification `fail`/`inconclusive` receipt or matrix while keeping the real verdict; packaging/setup/usage errors still exit 2 |
 | `--installed` | Pack an already-installed directory directly without lifecycle scripts (used by Host settings page) |
 | `--ignore-scripts` | Pass `--ignore-scripts` to `npm pack` |
 | `--keep-temp` | Keep the temporary DSH home/workspaces and print their path |
@@ -100,10 +116,10 @@ Commands: `verify [plugin]`, `matrix [plugin]`, `runtime`, `help`.
 | `--register` | Upsert the receipt into `$DSH_HOME/runtime-gate/registry.json` |
 | `--state-dir <dir>` | Override registry state directory |
 | `--keep-history <n>` | Maximum registry receipts (default 50) |
-| `--merge <path>` | (`matrix`) Merge receipts from files/directories; repeatable |
+| `--merge <path>` | (`matrix`) Merge receipts from existing files/directories (must yield at least one valid receipt); repeatable |
 | `--quiet` | Suppress human-readable summary |
 
-Exit codes: `0` pass, `1` fail, `2` usage/runtime/setup error, `3` inconclusive.
+Strict-mode exit codes: `0` pass, `1` fail (packaging failures emit a fail receipt and exit 1), `2` usage/runtime error, `3` inconclusive. With `--advisory`, only normal verification `fail`/`inconclusive` results exit 0; packaging failures and invalid `matrix --merge` inputs remain setup errors and exit 2.
 
 ## Runtime resolution
 
@@ -113,7 +129,7 @@ Explicit `--dsh` wins, then `DSH_RUNTIME_PATH` / `DSH_INSTALL_DIR`, otherwise au
 
 | Level | Meaning |
 |---|---|
-| L0 | Packed manifest, declared range, artifact hashes and Git metadata read; optional `--expect-*` identity assertions pass |
+| L0 | Packed manifest, declared range, artifact hashes and Git metadata read; optional `--expect-*` identity assertions pass and record `expected` / `actual` / `matched` in `L0.expectations` evidence |
 | L1 | Real `dsh plugin add` succeeded (including after an opt-in temp exemption); bundle selected; installed version matches; optional `--from` upgrade baseline and `--with` companions installed; composition audit has no duplicate/cross-plugin conflicts |
 | L2 | Probe observed the target (and any `--with` companion) loader entries active (`state === 2`, not disabled) |
 | L3 | Real headless loop completed; 11 agent/tool/fs/cwd hooks/observations and 11 lifecycle events passed through; built-in `write`/`edit` and `gate_probe` round-trips succeeded; only expected workspace changes; no runtime errors |
@@ -161,7 +177,7 @@ Place `dsh-plugin-runtime-gate.config.json` at the plugin root (or pass `--confi
 
 ## Receipts, registry and matrix
 
-A receipt (`schema/receipt.v1.schema.json`, kind `dsh-plugin-runtime-gate/receipt`) contains runner, subject (`enginesDsh`, `tarballSha512`, `filesSha256`, `fileCount`, kinds, optional `sourceGit` and `upgradeFrom`), runtime tuple, declared range/admission/exemption (`exempted`, `exemption: 'temp-exact-version'`), verdict, highest level, checks, compact observations (including optional `companions` and `composition`), warnings and `receiptDigest`. `receiptDigest` is an integrity digest, not a signature; npm provenance is verified on the registry side. `filesSha256` is deterministic over sorted relative paths/content hashes; `tarballSha512` is SRI over the exact installed tarball bytes; `receiptDigest` is SHA-256 over canonicalized receipt content excluding itself. Diagnostics redact Windows, UNC and common POSIX absolute paths, and checks/evidence/observations/warnings are recursively sanitized before the digest is computed; receipts contain no absolute paths, environment values or full system prompts.
+A receipt (`schema/receipt.v1.schema.json`, kind `dsh-plugin-runtime-gate/receipt`) contains runner, subject (`enginesDsh`, `tarballSha512`, `filesSha256`, `fileCount`, kinds, optional `sourceGit` and `upgradeFrom`), runtime tuple, declared range/admission/exemption (`exempted`, `exemption: 'temp-exact-version'`), verdict, highest level, checks, compact observations (including optional `companions` and `composition`), warnings and `receiptDigest`. `receiptDigest` is an integrity digest, not a signature; npm provenance is verified on the registry side. `filesSha256` is deterministic over sorted relative paths/content hashes; `tarballSha512` is SRI over the exact installed tarball bytes; `receiptDigest` is SHA-256 over canonicalized receipt content excluding itself. When expectations are supplied, `L0.expectations.evidence` records `expected`, `actual`, `mismatches` and `matched`. Diagnostics redact Windows, UNC and common POSIX absolute paths, and checks/evidence/observations/warnings are recursively sanitized before the digest is computed; receipts contain no absolute paths, environment values or full system prompts. See [`docs/RECEIPT-CONSUMER-CONTRACT.md`](https://github.com/lizhijie429/dsh-plugin-runtime-gate/blob/main/docs/RECEIPT-CONSUMER-CONTRACT.md) for stable consumer semantics.
 
 Local registry: `$DSH_HOME/runtime-gate/registry.json` (`schemaVersion: 1`, `receipts` deduped by plugin artifact + runtime tuple + runner version, newest `keepHistory`). Corrupt files are ignored with warnings.
 
@@ -219,9 +235,9 @@ The bundle inserts row `runtime-gate` (`dsh-plugin-runtime-gate`). The plugin pa
 
 - Mock LLM does not test real model quality, prompts, real network tools or multimodal behavior.
 - Headless mode does not render or exercise the web client UI, slash commands, child sessions or interactive approval panels; pure client plugins remain `inconclusive/client-only-not-covered`. Headless runs use `--approval-policy never`; optional `approval/request` and `user-questions/request` hooks are only counted if a real tool triggers them, not interactively approved.
-- Probe depends on empirically observed DSH 0.3.0-rc.5 hook signatures and loader state semantics (`state === 2` active) and must be updated if DSH changes them. DSH `^0.3.0-rc.5` is the declared and tested baseline; `0.3.0-rc.4` and `0.2.x` are explicitly rejected. `matrix` only covers installed supported runtimes.
+- Probe depends on empirically observed DSH 0.3.0-rc.4/rc.5 hook signatures and loader state semantics (`state === 2` active) and must be updated if DSH changes them. DSH `^0.3.0-rc.4` is the declared and tested baseline (verified against both rc.4 and rc.5); `0.2.x` is explicitly rejected. `matrix` only covers installed supported runtimes.
 - L4 scenarios cover only what the author declares; tool-call inputs are subset-matched and workspace globs are permissive by declaration. `activationWorkspaceChanges` relaxes the generic activation check; broad wildcard-only globs produce warnings.
-- `--with` composition auditing reads the DSH rc.5 flat patch format (top-level `- id:` overrides and `- insert:` row lists, including nested `group: true` rows) while still accepting legacy block-form `update`/`remove`. It fails duplicate insert ids and cross-plugin overrides inside the verified group, records external/core overrides as warnings, and does not replace a full profile-wide conflict scanner.
+- `--with` composition auditing reads the DSH 0.3 flat patch format (top-level `- id:` overrides and `- insert:` row lists, including nested `group: true` rows) while still accepting legacy block-form `update`/`remove`. It fails duplicate insert ids and cross-plugin overrides inside the verified group, records external/core overrides as warnings, and does not replace a full profile-wide conflict scanner.
 - Receipts are hash-bound integrity evidence, not signed attestations or an audit ledger; npm provenance and commit/review identity must be checked externally (use `--expect-*` in CI).
 - Environment-specific build policies or transient Windows `EPERM` spawns may fail a run; plugin add/remove is retried once on transient `EPERM/EBUSY/EAGAIN/ETXTBSY`. `build-script-blocked` is reported, not auto-authorized in v0.1.
 
@@ -238,18 +254,18 @@ Integration tests use fixtures under `test/fixtures/` (`hello`, `--installed` di
 
 ### Reusable GitHub Action
 
-Root `action.yml` is a composite action. It installs DSH (default `0.3.0-rc.5`) and pnpm 11, runs the bundled CLI with `--json --out`, uploads the evidence directory and exposes `verdict`, `highest-level`, `receipt-path` and `exit-code`. After the release tag exists:
+Root `action.yml` is a composite action. It installs DSH (default `0.3.0-rc.5`) and pnpm 11, runs the bundled CLI with `--json --out`, uploads the evidence directory and exposes `verdict`, `highest-level`, `receipt-path`, `exit-code`, `files-sha256`, `tarball-sha512` and `receipt-digest`. `advisory: 'true'` keeps the real verdict but does not fail the job for a produced verification fail/inconclusive receipt; packaging/runtime setup errors still fail. See `examples/advisory-review.yml`. After the release tag exists:
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: lizhijie429/dsh-plugin-runtime-gate@v0.1.6
+- uses: lizhijie429/dsh-plugin-runtime-gate@v0.2.0
   with:
     plugin-path: .
     full: 'true'
     out: runtime-gate-out
 ```
 
-Other inputs: `dsh-version`, `node-version`, `config`, `allow-version`, `upgrade-from`, `companions` (one path per line), `expect-tarball-sha512`, `expect-files-sha256`, `expect-git-head`, `register`, `dsh-path`, `skip-dsh-install`. Use `dsh-path`/`skip-dsh-install` when the caller pre-installs a runtime; pass `companions` for `--with` runs.
+Other inputs: `dsh-version`, `node-version`, `config`, `allow-version`, `advisory`, `upgrade-from`, `companions` (one path per line), `expect-tarball-sha512`, `expect-files-sha256`, `expect-git-head`, `register`, `dsh-path`, `skip-dsh-install`. Use `dsh-path`/`skip-dsh-install` when the caller pre-installs a runtime; pass `companions` for `--with` runs.
 
 ## Release and CI (maintainers)
 
@@ -276,18 +292,18 @@ cd dsh-plugin-runtime-gate
 # 1. Sync version, CHANGELOG and docs; start from a clean working tree
 npm run verify                                     # with a local DSH this also covers L1-L5 integration tests + pack:check
 git add .
-git commit -m "release: v0.1.6"
-git tag v0.1.6                                      # must equal package.json version (without the leading v)
+git commit -m "release: v0.2.0"
+git tag v0.2.0                                      # must equal package.json version (without the leading v)
 git push origin main --tags                         # triggers publish.yml
 ```
 
 - Pushing a `v*` tag triggers `.github/workflows/publish.yml`; the workflow can also be started manually with `workflow_dispatch` (manual runs publish the current `package.json` version without a tag check).
-- Run `npm run verify` on a machine with DSH `^0.3.0-rc.5` before tagging as well: the Ubuntu publish gate installs DSH and runs the real integration tests, while Windows local runs remain the cross-platform verification.
+- Run `npm run verify` on a machine with DSH `^0.3.0-rc.4` before tagging as well: the Ubuntu publish gate installs DSH and runs the real integration tests, while Windows local runs remain the cross-platform verification.
 - `prepublishOnly` is `npm run verify`, so a local `npm publish` (npm login/OTP required) runs the same tests and packed-file checks first.
 
 ### CI
 
-`.github/workflows/test.yml` runs `npm test` and `npm run pack:check` on Node.js 24 on `ubuntu-latest` and `windows-latest` for pushes, pull requests and manual runs. On Ubuntu it installs `@deepseek-ai/dsh@0.3.0-rc.5` + `pnpm@11` first so the real-DSH integration tests actually run; the Windows job still runs unit tests and `pack:check` (integration auto-skips without a DSH runtime there). The package has zero runtime npm dependencies and vendors its required copies under `vendor/`. `pack:check` verifies the publish whitelist, required files and BOM-free text, and rejects `.github/`, `test/`, `scripts/`, `docs/`, `tmp/` and other non-release content from the tarball.
+`.github/workflows/test.yml` runs `npm test` and `npm run pack:check` on Node.js 24 on `ubuntu-latest` and `windows-latest` for pushes, pull requests and manual runs. On Ubuntu it installs each supported DSH version from the matrix (`0.3.0-rc.4` and `0.3.0-rc.5`) plus `pnpm@11` so the real-DSH integration tests actually run for both baselines; the Windows job still runs unit tests and `pack:check` (integration auto-skips without a DSH runtime there). The package has zero runtime npm dependencies and vendors its required copies under `vendor/`. `pack:check` verifies the publish whitelist, required files and BOM-free text, and rejects `.github/`, `test/`, `scripts/`, `docs/`, `tmp/` and other non-release content from the tarball.
 
 ## Plugin market and community listings
 

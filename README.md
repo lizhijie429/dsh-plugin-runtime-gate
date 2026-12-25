@@ -25,8 +25,20 @@
 - **声明与实测分离**：收据区分 `declared.admitted`（官方安装器是否接纳）与观测结论；`--allow-version` 仅在临时 profile 内授予 exact-version 豁免，用于证明“声明过窄但实测可运行”，绝不改动真实 profile。
 - **升级与伴生组合**：`--from <old>` 先装旧版再升级，检查版本替换与 bundle 行是否被丢弃；`--with <path>`（可重复）在同一临时 profile 装入伴生插件并检查其激活，另审计 `cordis.patch.yml` 的重复 insert id 与跨插件覆盖。
 - **作者场景**：通过 `dsh-plugin-runtime-gate.config.json` 声明模型脚本、工具调用、系统提示、工作区与最终文本断言；纯文本、工具与内置写/改场景按实际可达 Hook 分级要求。
-- **可审计证据**：生成哈希绑定的 `receipt.json` / `summary.md` 与多运行时 `matrix.json` / `matrix.md`；支持 `--expect-tarball-sha512` / `--expect-files-sha256` / `--expect-git-head` 在安装前拦截非审核产物；`--expect-git-head` 还要求目录输入工作树干净，目录输入的 Git commit/dirty 状态会写入收据。
+- **可审计证据**：生成哈希绑定的 `receipt.json` / `summary.md` 与多运行时 `matrix.json` / `matrix.md`；支持 `--expect-tarball-sha512` / `--expect-files-sha256` / `--expect-git-head` 在安装前拦截非审核产物，并把 `expected` / `actual` / `matched` 写入 `L0.expectations` 证据；`--expect-git-head` 还要求目录输入工作树干净，目录输入的 Git commit/dirty 状态会写入收据。
 - **CI 与设置页**：根目录提供可复用 composite GitHub Action；在插件设置页查看已安装第三方插件的状态、证据过期原因，并手动重新验证或取消任务。设置页可从「插件」页的插件行打开；`showInSettings` 默认关闭，开启后也会出现在 DSH「设置 → 运行时门禁」。
+- **审阅对接**：`--advisory` 与 Action `advisory: 'true'` 在保留真实 verdict 的同时，不让正常验证产生的 fail/inconclusive 阻断 CI；打包失败等 setup 错误仍会失败。Action 额外输出 `files-sha256`、`tarball-sha512`、`receipt-digest`。完整消费语义见 [Receipt Consumer Contract](https://github.com/lizhijie429/dsh-plugin-runtime-gate/blob/main/docs/RECEIPT-CONSUMER-CONTRACT.md)。
+
+## 收据消费契约
+
+审计收据可被 CI、审核队列或发布工具消费，但需要区分两种身份：
+
+- `tarballSha512` 是被验证 tarball **精确字节**的 SRI；`--installed` / 设置页触发的直接重打包会得到不同字节的 tarball，不能直接与 npm `dist.integrity` 比较。
+- `filesSha256` 按排序后的相对路径、长度与文件内容摘要计算，跨打包模式稳定；安装后复验应使用它与审核内容摘要对照。
+- `receiptDigest` 是收据完整性摘要，不是签名；它包含时间戳与观测结果，每次运行都会不同。
+- 收据不包含 npm provenance、仓库 URL、workflow 或审核决定；这些由发布/listing 侧核验。
+
+完整字段表、审核/listing/安装消费流程与版本策略见 [docs/RECEIPT-CONSUMER-CONTRACT.md](https://github.com/lizhijie429/dsh-plugin-runtime-gate/blob/main/docs/RECEIPT-CONSUMER-CONTRACT.md)。
 
 ## 工作方式
 
@@ -72,7 +84,7 @@ npx dsh-plugin-runtime-gate matrix --merge runtime-gate-out --out matrix-out
 
 未传 `--dsh` 时自动探测项目内 `@deepseek-ai/dsh`、DeepSeek Harness Desktop 与 `PATH` 上的 `dsh`。
 
-输出：`runtime-gate-out/receipt.json`、`summary.md`；`matrix-out/matrix.json`、`matrix.md` 与 `receipts/`。退出码：`0` 通过，`1` 失败，`2` 用法/环境错误，`3` 不确定。
+输出：`runtime-gate-out/receipt.json`、`summary.md`；`matrix-out/matrix.json`、`matrix.md` 与 `receipts/`。严格模式退出码：`0` 通过，`1` 失败（打包失败产出 fail 收据并返回 1），`2` 用法/环境错误，`3` 不确定；`--advisory` 仅将正常验证的 fail/inconclusive 映射为 0，打包失败与无效 `matrix --merge` 输入仍作为 setup 错误返回 2。
 
 ```powershell
 # 验证已构建 tarball：自动读取包内 L4 配置
@@ -86,15 +98,18 @@ npx dsh-plugin-runtime-gate verify ./my-plugin-1.1.0.tgz --from ./my-plugin-1.0.
 
 # 发布/审核门禁：产物字节不是审核过的版本时在 L0 直接失败
 npx dsh-plugin-runtime-gate verify ./my-plugin.tgz --expect-tarball-sha512 sha512-... --expect-files-sha256 sha256:...
+
+# advisory 试运行：验证 fail/inconclusive 仍输出真实收据但退出 0；打包失败等 setup 错误仍退出 2
+npx dsh-plugin-runtime-gate verify ./my-plugin.tgz --expect-tarball-sha512 sha512-... --advisory --json --out runtime-gate-out
 ```
 
-常用选项：`--dsh <spec>` 指定运行时；`--full` 增加 L5 卸载检查；`--installed` 直接打包已安装目录；`--config <file>` 指定场景配置（tarball 自动发现包内配置，显式 `--config` 优先）；`--allow-version` 临时 exact-version 豁免；`--from <old>` 升级基线；`--with <path>` 伴生插件（可重复）；`--expect-tarball-sha512` / `--expect-files-sha256` / `--expect-git-head` 审核身份断言；`--out <dir>` 输出目录；`--json` 输出 JSON；`--register` 写入注册表；`--merge <path>` 合并已有收据。完整选项见 `--help`。
+常用选项：`--dsh <spec>` 指定运行时；`--full` 增加 L5 卸载检查；`--installed` 直接打包已安装目录；`--config <file>` 指定场景配置（tarball 自动发现包内配置，显式 `--config` 优先）；`--allow-version` 临时 exact-version 豁免；`--from <old>` 升级基线；`--with <path>` 伴生插件（可重复）；`--expect-tarball-sha512` / `--expect-files-sha256` / `--expect-git-head` 审核身份断言；`--out <dir>` 输出目录；`--json` 输出 JSON；`--register` 写入注册表；`--merge <path>` 合并已有收据（路径必须存在且最终至少含一份有效收据）；`--advisory` 对正常验证生成的 fail/inconclusive 收据/矩阵返回退出码 0（打包失败等 setup 错误仍为 2）。完整选项见 `--help`。
 
 ## 验证等级
 
 | 等级 | 内容 |
 |---|---|
-| `L0` | 读取打包后的 manifest、`engines.dsh`、产物哈希与 Git 元数据；启用 `--expect-*` 时先核对审核身份 |
+| `L0` | 读取打包后的 manifest、`engines.dsh`、产物哈希与 Git 元数据；启用 `--expect-*` 时先核对审核身份，并把 `expected` / `actual` / `matched` 写入 `L0.expectations` 证据 |
 | `L1` | 真实安装成功（或临时豁免后成功），bundle 被 profile 选中，已安装版本匹配；可选 `--from` 升级基线与 `--with` 伴生安装/补丁组合审计通过 |
 | `L2` | 目标插件（及 `--with` 伴生插件）在 Loader 中激活 |
 | `L3` | 真实 headless loop 完成；11 个 agent/tool/fs/cwd Hook/观测点与 11 个稳定生命周期事件全部经过；内置 `write`/`edit` 与 `gate_probe` 往返成功；工作区无意外变更 |
@@ -152,31 +167,31 @@ npx dsh-plugin-runtime-gate verify ./my-plugin.tgz --expect-tarball-sha512 sha51
 
 ## 边界与限制
 
-- 不是安全审计或沙箱；插件代码仍以当前用户权限运行。收据哈希只证明内容未被误改，不是签名；npm provenance 需由 npm registry 侧核验。
+- 不是安全审计或沙箱；插件代码仍以当前用户权限运行。收据哈希只证明内容未被误改，不是签名；npm provenance 需由 npm registry 侧核验。字段消费语义见 [Receipt Consumer Contract](https://github.com/lizhijie429/dsh-plugin-runtime-gate/blob/main/docs/RECEIPT-CONSUMER-CONTRACT.md)。
 - 使用 Mock LLM，不评估真实模型回答质量、真实网络工具或多模态行为。
 - 不执行前端 UI、slash command、child session 或可交互审批面板；纯客户端插件会得到 `inconclusive`。headless 固定 `--approval-policy never`，`approval/request` 等可选 Hook 仅在真实触发时观测，不进行交互式批准流程。
-- `--with` 的组合审计解析 DSH rc.5 的扁平 `- id:` 覆盖与 `- insert:` 补丁（含 group 子行，并兼容旧块式 `update`/`remove`）；对核心/外部行的覆盖只记 warning，不替代完整 profile 级冲突分析。
+- `--with` 的组合审计解析 DSH 0.3 的扁平 `- id:` 覆盖与 `- insert:` 补丁（含 group 子行，并兼容旧块式 `update`/`remove`）；对核心/外部行的覆盖只记 warning，不替代完整 profile 级冲突分析。
 - 不修改真实用户 profile；`--allow-version` 的 exact-version 豁免也只写入临时 `DSH_HOME` 并在收据中标记。
-- 版本基线为 DSH `^0.3.0-rc.5`；`0.3.0-rc.4`、`0.2.2-rc.x` 会被明确拒绝，不宣称兼容。多运行时矩阵只覆盖本机已安装且满足基线的运行时。
+- 版本基线为 DSH `^0.3.0-rc.4`（已用真实 DSH 0.3.0-rc.4 与 0.3.0-rc.5 验证）；`0.2.2-rc.x` 会被明确拒绝，不宣称兼容。多运行时矩阵只覆盖本机已安装且满足基线的运行时。
 
 ## CI（GitHub Action）
 
-根目录 `action.yml` 提供 composite Action：安装 DSH `0.3.0-rc.5` 与 pnpm 11，运行验证、上传收据/摘要 artifact，并输出 `verdict`、`highest-level`、`receipt-path`、`exit-code`。在发布对应 tag 后使用：
+根目录 `action.yml` 提供 composite Action：默认安装 DSH `0.3.0-rc.5` 与 pnpm 11，运行验证、上传收据/摘要 artifact，并输出 `verdict`、`highest-level`、`receipt-path`、`exit-code`、`files-sha256`、`tarball-sha512`、`receipt-digest`。`advisory: 'true'` 时对正常验证生成的 fail/inconclusive 收据返回成功，打包/运行时等 setup 错误仍失败；示例见 [`examples/advisory-review.yml`](examples/advisory-review.yml)。在发布对应 tag 后使用：
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: lizhijie429/dsh-plugin-runtime-gate@v0.1.6
+- uses: lizhijie429/dsh-plugin-runtime-gate@v0.2.0
   with:
     plugin-path: .
     full: 'true'
     out: runtime-gate-out
 ```
 
-可用输入还包括 `dsh-version`、`config`、`allow-version`、`upgrade-from`、`companions`（每行一个路径）、`expect-tarball-sha512`、`expect-files-sha256`、`expect-git-head`、`register`、`dsh-path` 与 `skip-dsh-install`。本仓库 Ubuntu CI 与发布门禁都会安装 DSH 后运行真实集成测试；Windows 仍运行单元测试与 `pack:check`。
+可用输入还包括 `dsh-version`、`config`、`allow-version`、`upgrade-from`、`companions`（每行一个路径）、`expect-tarball-sha512`、`expect-files-sha256`、`expect-git-head`、`advisory`、`register`、`dsh-path` 与 `skip-dsh-install`。本仓库 Ubuntu CI 会用 DSH `0.3.0-rc.4` 与 `0.3.0-rc.5` 两个版本运行真实集成测试，发布门禁安装 DSH 后运行真实集成测试；Windows 仍运行单元测试与 `pack:check`。
 
 ## 兼容性与开发
 
-- DSH `^0.3.0-rc.5`，Node.js `>=24.9`；零运行时 npm 依赖（已在 DSH 0.3.0-rc.5 实测通过）。DSH 0.3.0-rc.5 自身要求 Node `^24.22.3 || >=26.13.1`。
+- DSH `^0.3.0-rc.4`，Node.js `>=24.9`；零运行时 npm 依赖（已在 DSH 0.3.0-rc.4 与 0.3.0-rc.5 实测通过）。DSH 0.3.0-rc.4/rc.5 自身要求 Node `^24.22.3 || >=26.13.1`。
 - `npm test`：单元测试 + 真实 DSH 集成测试（无受支持 DSH 时自动跳过）。
 - `npm run verify`：测试 + 真实 `npm pack` 发布物检查。
 - 发布：推送与 `package.json` 版本一致的 `v*` tag，由 `.github/workflows/publish.yml` 通过 npm Trusted Publishing（OIDC）自动验证并发布；发布门禁会安装 DSH 并运行真实集成测试。

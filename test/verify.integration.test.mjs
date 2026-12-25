@@ -1,5 +1,5 @@
 /**
- * Real-runtime integration tests. They auto-skip when no supported DSH ^0.3.0-rc.5 runtime
+ * Real-runtime integration tests. They auto-skip when no supported DSH ^0.3.0-rc.4 runtime
  * is installed. Each run uses an isolated DSH_HOME under os.tmpdir() and never
  * mutates the user's DSH home/profile.
  */
@@ -229,7 +229,11 @@ test('integration: tarball input automatically loads its packaged L4 scenario co
     const receipt = result.receipt
     assert.equal(receipt.verdict, 'pass', JSON.stringify(receipt.checks.filter(item => item.status === 'fail')))
     assert.equal(receipt.subject.sourceType, 'tarball')
-    assert.equal(receipt.checks.find(item => item.id === 'L0.expectations').status, 'pass')
+    const expectationsCheck = receipt.checks.find(item => item.id === 'L0.expectations')
+    assert.equal(expectationsCheck.status, 'pass')
+    assert.equal(expectationsCheck.evidence.matched, true)
+    assert.deepEqual(expectationsCheck.evidence.expected, { tarballSha512: packed.tarballSha512, filesSha256: packed.filesSha256, gitHead: null })
+    assert.equal(expectationsCheck.evidence.actual.tarballSha512, packed.tarballSha512)
     assert.equal(receipt.highestLevel, 'L4')
     assert.equal(receipt.checks.find(item => item.id === 'L4.scenario.hello tool greeting.tool-calls').status, 'pass')
     assert.equal(receipt.observations.scenarios.length, 1)
@@ -253,6 +257,10 @@ test('integration: artifact hash and Git-head expectations fail at L0 before ins
     const hashCheck = badHash.receipt.checks.find(item => item.id === 'L0.expectations')
     assert.equal(hashCheck.status, 'fail')
     assert.equal(hashCheck.code, 'artifact-expectation-mismatch')
+    assert.equal(hashCheck.evidence.matched, false)
+    assert.equal(hashCheck.evidence.expected.tarballSha512, 'sha512-not-the-reviewed-artifact')
+    assert.equal(hashCheck.evidence.expected.filesSha256, null)
+    assert.equal(hashCheck.evidence.expected.gitHead, null)
     assert.equal(badHash.receipt.checks.find(item => item.id === 'L1.install').status, 'skip')
     const badGit = await verifyPlugin({ input: path.join(FIXTURES, 'hello'), runtime, expectGitHead: '0000000000000000000000000000000000000000', cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 120000 })
     assert.equal(badGit.receipt.verdict, 'fail')
@@ -276,6 +284,8 @@ test('integration: artifact hash and Git-head expectations fail at L0 before ins
     const dirtyCheck = dirty.receipt.checks.find(item => item.id === 'L0.expectations')
     assert.equal(dirtyCheck.code, 'git-head-mismatch')
     assert.ok(dirtyCheck.evidence.mismatches.includes('gitHeadDirty'))
+    assert.equal(dirtyCheck.evidence.matched, false)
+    assert.equal(dirtyCheck.evidence.expected.gitHead, head)
     assert.equal(dirty.receipt.checks.find(item => item.id === 'L1.install').status, 'skip')
     assertTempParentClean(sandbox)
   } finally {
