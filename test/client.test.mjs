@@ -9,7 +9,7 @@ const NS = 'settings.runtime-gate'
 const ROW_ID = 'runtime-gate'
 const SOURCE = readFileSync(CLIENT_PATH, 'utf8')
 
-const READY_VALUE = { enabled: false, maxAgeDays: 14, autoVerify: 'on-stale', runtimePath: 'D:\\dsh', keepHistory: 120 }
+const READY_VALUE = { enabled: false, showInSettings: true, maxAgeDays: 14, autoVerify: 'on-stale', runtimePath: 'D:\\dsh', keepHistory: 120 }
 
 const BOARD = {
   ok: true,
@@ -76,10 +76,15 @@ function loadClientBundle({ states, react } = {}) {
 function makeFormController(value, { accept = true, revision = 3, writable = true, status = 'ready' } = {}) {
   const state = { status, value, base: {}, user: {}, revision, writable }
   const calls = []
+  const listeners = new Set()
   return {
     state, calls,
     getSnapshot: () => state,
-    subscribe: () => () => {},
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    notify: () => { for (const listener of [...listeners]) listener() },
     mutate: async (ops, rev) => {
       calls.push({ ops, revision: rev })
       if (!accept) return false
@@ -107,7 +112,14 @@ function mountClient(form = makeFormController(READY_VALUE)) {
     },
     slots: {
       inject(name, callback) { injected.push(name); return callback() },
-      register(options, component) { registered.push({ options, component }); return () => {} },
+      register(options, component) {
+        const entry = { options, component }
+        registered.push(entry)
+        return () => {
+          const index = registered.indexOf(entry)
+          if (index !== -1) registered.splice(index, 1)
+        }
+      },
     },
     effect(effect, label) { effectLabels.push(label); return effect() },
   }
@@ -203,6 +215,24 @@ test('client: configForms registrations, icon slot, locales and dependency list 
   }
 })
 
+test('client: the DSH Settings entry is hidden by default and follows showInSettings live', () => {
+  const form = makeFormController({ ...READY_VALUE, showInSettings: false })
+  const { registered } = mountClient(form)
+  assert.equal(registered.length, 1)
+  assert.equal(registered[0].options.name, 'plugins.row.config')
+  assert.equal(registered.some(entry => entry.options.name === 'settings.section'), false)
+
+  form.state.value = { ...READY_VALUE, showInSettings: true }
+  form.notify()
+  assert.ok(registered.some(entry => entry.options.name === 'settings.section'))
+  assert.ok(registered.some(entry => entry.options.name === 'settings.section.icon'))
+
+  form.state.value = { ...READY_VALUE, showInSettings: false }
+  form.notify()
+  assert.equal(registered.some(entry => entry.options.name === 'settings.section'), false)
+  assert.ok(registered.some(entry => entry.options.name === 'plugins.row.config'))
+})
+
 test('client: apply without configForms registers dictionaries only and never slots', () => {
   const loaded = loadClientBundle()
   const dictionaries = []
@@ -219,11 +249,11 @@ test('client: apply without configForms registers dictionaries only and never sl
 test('client: config helpers validate drafts and issue configForms set/unset ops with revisions', async () => {
   const { exports } = loadClientBundle()
   const s = exports.__settings
-  assert.deepEqual(plain(s.DEFAULT), { enabled: true, maxAgeDays: 7, autoVerify: 'off', runtimePath: '', keepHistory: 50 })
+  assert.deepEqual(plain(s.DEFAULT), { enabled: true, showInSettings: false, maxAgeDays: 7, autoVerify: 'off', runtimePath: '', keepHistory: 50 })
   assert.deepEqual(plain(s.canonicalConfig({})), plain(s.DEFAULT))
-  assert.deepEqual(plain(s.canonicalConfig({ enabled: false, maxAgeDays: 99, autoVerify: 'on-stale', runtimePath: '  C:\\dsh  ', keepHistory: 9 })), { enabled: false, maxAgeDays: 99, autoVerify: 'on-stale', runtimePath: 'C:\\dsh', keepHistory: 9 })
+  assert.deepEqual(plain(s.canonicalConfig({ enabled: false, showInSettings: true, maxAgeDays: 99, autoVerify: 'on-stale', runtimePath: '  C:\\dsh  ', keepHistory: 9 })), { enabled: false, showInSettings: true, maxAgeDays: 99, autoVerify: 'on-stale', runtimePath: 'C:\\dsh', keepHistory: 9 })
   assert.deepEqual(plain(s.canonicalConfig({ maxAgeDays: 0, autoVerify: 'bogus', keepHistory: 999 })), plain(s.DEFAULT))
-  assert.deepEqual(plain(s.toDraft(READY_VALUE)), { enabled: false, maxAgeDays: '14', autoVerify: 'on-stale', runtimePath: 'D:\\dsh', keepHistory: '120' })
+  assert.deepEqual(plain(s.toDraft(READY_VALUE)), { enabled: false, showInSettings: true, maxAgeDays: '14', autoVerify: 'on-stale', runtimePath: 'D:\\dsh', keepHistory: '120' })
 
   const valid = s.validateDraft(s.toDraft(READY_VALUE))
   assert.equal(valid.ok, true)
@@ -234,7 +264,7 @@ test('client: config helpers validate drafts and issue configForms set/unset ops
     { maxAgeDays: '0' }, { maxAgeDays: '366' }, { maxAgeDays: '1.5' }, { maxAgeDays: 'abc' }, { maxAgeDays: '' },
     { keepHistory: '0' }, { keepHistory: '501' }, { keepHistory: '2.5' },
     { runtimePath: 'x'.repeat(2049) }, { runtimePath: 'bad\u0000path' },
-    { autoVerify: 'always' }, { enabled: 'yes' },
+    { autoVerify: 'always' }, { enabled: 'yes' }, { showInSettings: 'yes' },
   ]) {
     const draft = { ...s.toDraft(READY_VALUE), ...patch }
     assert.equal(s.validateDraft(draft).ok, false, JSON.stringify(patch))
@@ -242,14 +272,14 @@ test('client: config helpers validate drafts and issue configForms set/unset ops
   assert.equal(s.fieldError(key => key, 'maxAgeDays', { ...s.toDraft(READY_VALUE), maxAgeDays: '0' }).includes('{field}'), false)
   assert.equal(s.fieldError(key => key, 'enabled', s.toDraft(READY_VALUE)), null)
 
-  const draft = { enabled: true, maxAgeDays: '30', autoVerify: 'off', runtimePath: ' E:\\gate ', keepHistory: '75' }
-  const ops = s.diffOps(draft, { enabled: false, maxAgeDays: 7, autoVerify: 'on-stale', runtimePath: 'D:\\dsh', keepHistory: 50 })
+  const draft = { enabled: true, showInSettings: true, maxAgeDays: '30', autoVerify: 'off', runtimePath: ' E:\\gate ', keepHistory: '75' }
+  const ops = s.diffOps(draft, { enabled: false, showInSettings: true, maxAgeDays: 7, autoVerify: 'on-stale', runtimePath: 'D:\\dsh', keepHistory: 50 })
   assert.equal(ops.length, 5)
   assert.deepEqual(plain(ops[1]), { op: 'set', path: ['maxAgeDays'], value: 30 })
   assert.deepEqual(plain(ops[3]), { op: 'set', path: ['runtimePath'], value: 'E:\\gate' })
   assert.equal(s.countChanges(s.toDraft(READY_VALUE), READY_VALUE), 0)
   assert.equal(s.countChanges(draft, READY_VALUE), 5)
-  assert.equal(s.unsetOps().length, 5)
+  assert.equal(s.unsetOps().length, 6)
   assert.ok(s.unsetOps().every(op => op.op === 'unset' && op.path.length === 1))
 
   const pristine = s.toDraft(READY_VALUE)
@@ -329,7 +359,7 @@ test('client: settings page renders family hero, token CSS, config rows, Menu se
   assert.equal(byClass(vnode, 'rg-title')[0].props.className, 'rg-title')
   assert.equal(textOf(byClass(vnode, 'rg-badge')[0]), zh.badge)
   const pageText = textOf(vnode)
-  for (const value of [zh.title, zh.subtitle, zh.badge, zh.summaryTitle, zh.configTitle, zh.fieldEnabled, zh.fieldAutoVerify, zh.fieldRuntimePath, zh.fieldKeepHistory, zh.pluginsTitle, zh.unofficial, zh.footerNote]) {
+  for (const value of [zh.title, zh.subtitle, zh.badge, zh.summaryTitle, zh.configTitle, zh.fieldEnabled, zh.fieldShowInSettings, zh.fieldAutoVerify, zh.fieldRuntimePath, zh.fieldKeepHistory, zh.pluginsTitle, zh.unofficial, zh.footerNote]) {
     assert.ok(pageText.includes(value), 'page text missing ' + value)
   }
   assert.equal(byTag(vnode, 'select').length, 0, 'native select is forbidden')
@@ -338,6 +368,7 @@ test('client: settings page renders family hero, token CSS, config rows, Menu se
   assert.equal(byId(vnode, 'runtime-gate-enabled')[0].props.type, 'checkbox')
   assert.equal(byId(vnode, 'runtime-gate-enabled')[0].props.className, 'rg-check')
   assert.equal(byId(vnode, 'runtime-gate-enabled')[0].props.checked, false)
+  assert.equal(byId(vnode, 'runtime-gate-showInSettings')[0].props.checked, true)
   assert.equal(byId(vnode, 'runtime-gate-maxAgeDays')[0].props.value, '14')
   assert.equal(byId(vnode, 'runtime-gate-runtimePath')[0].props.value, 'D:\\dsh')
   assert.equal(byId(vnode, 'runtime-gate-keepHistory')[0].props.value, '120')
@@ -354,7 +385,7 @@ test('client: settings page renders family hero, token CSS, config rows, Menu se
   assert.equal(buttons[1].props.disabled, true)
   assert.equal(buttons[2].props.disabled, false, 'restore defaults is available even when clean')
   assert.equal(findAll(vnode, item => item.type === 'input' && item.props.type === 'number' && item.props.id === 'runtime-gate-autoVerify').length, 0)
-  assert.equal(findAll(vnode, item => item.props.role === 'tooltip').length, 5, 'one hint bubble per config row with hint')
+  assert.equal(findAll(vnode, item => item.props.role === 'tooltip').length, 6, 'one hint bubble per config row with hint')
 
   const stats = findAll(vnode, item => item.type === s.StatCard).map(item => plain(item.props))
   assert.equal(stats.length, 7)
@@ -394,7 +425,7 @@ test('client: settings page renders family hero, token CSS, config rows, Menu se
 
 test('client: validation errors show only after an attempted save and keep the dirty draft editable', () => {
   const form = makeFormController(READY_VALUE)
-  const pristine = { enabled: false, maxAgeDays: '14', autoVerify: 'on-stale', runtimePath: 'D:\\dsh', keepHistory: '120' }
+  const pristine = { enabled: false, showInSettings: true, maxAgeDays: '14', autoVerify: 'on-stale', runtimePath: 'D:\\dsh', keepHistory: '120' }
   const draft = { ...pristine, maxAgeDays: '0' }
   const states = new Map([[1, { draft, base: pristine }], [2, true]])
   const { vnode, bundle } = renderPage({ form, states })

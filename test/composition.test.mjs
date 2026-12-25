@@ -97,3 +97,55 @@ test('composition: audit warns when a manifest declares a missing patch file', (
   assert.deepEqual(audit.duplicateInsertIds, [])
   assert.ok(audit.warnings.some(item => /bundle patch file not found/.test(item)))
 })
+
+test('composition: understands real DSH rc.5 flat overrides and insert groups', () => {
+  const parsed = parsePatchText([
+    '- id: system-prompt',
+    '  config:',
+    '    personaPrefix: hello',
+    '- id: session-title-llm',
+    '  disabled: true',
+    '- insert:',
+    '    - id: alpha',
+    "      name: '@scope/alpha'",
+    '      config:',
+    '        items:',
+    '          - id: config-data-not-a-row',
+    '    - id: group-one',
+    '      group: true',
+    '      config:',
+    '        - id: child-one',
+    '          name: child-one',
+    '    - name: id-after-name',
+    '      id: beta',
+  ].join('\n'))
+  assert.deepEqual(parsed.insertedIds, ['alpha', 'group-one', 'child-one', 'beta'])
+  assert.deepEqual(parsed.updatedIds, ['system-prompt', 'session-title-llm'])
+  assert.deepEqual(parsed.removedIds, [])
+})
+
+test('composition: flat cross-plugin and external overrides are reported', () => {
+  const target = {
+    name: 'target-plugin', role: 'target',
+    manifest: { dsh: { bundle: { patch: './cordis.patch.yml' } } },
+    entries: [entry('cordis.patch.yml', '- insert:\n    - id: target-row\n')],
+  }
+  const companion = {
+    name: 'companion-plugin', role: 'companion',
+    manifest: { dsh: { bundle: { patch: './cordis.patch.yml' } } },
+    entries: [entry('cordis.patch.yml', [
+      '- insert:',
+      '    - id: companion-row',
+      '- id: target-row',
+      '  config: { enabled: false }',
+      '- id: companion-row',
+      '  disabled: true',
+      '- id: external-core-row',
+      '  disabled: true',
+    ].join('\n'))],
+  }
+  const audit = auditComposition([target, companion])
+  assert.deepEqual(audit.crossPluginOverrides.map(item => item.operation + ':' + item.id), ['update:target-row'])
+  assert.deepEqual(audit.selfOverrides.map(item => item.id), ['companion-row'])
+  assert.deepEqual(audit.externalOverrides.map(item => item.id), ['external-core-row'])
+})

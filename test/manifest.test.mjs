@@ -42,6 +42,7 @@ test('manifest: bundle patch row id and default config stay aligned', () => {
   assert.equal(BUNDLE_ID, 'runtime-gate')
   assert.match(patch, /name: 'dsh-plugin-runtime-gate'/)
   assert.match(patch, /enabled: true/)
+  assert.match(patch, /showInSettings: false/)
   assert.match(patch, /maxAgeDays: 7/)
   assert.match(patch, /autoVerify: 'off'/)
   assert.match(patch, /runtimePath: ''/)

@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-runtime-gate",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "DSH runtime verification gate and compatibility matrix: verify packed plugins in an isolated headless DSH profile with a local mock LLM, observe agent/tool/fs hooks and lifecycle events, support L4 scenarios, temporary exact-version exemptions, upgrade/companion runs, emit hash-bound receipts, and inspect verification status in a graphical settings page.",
   "type": "module",
   "sideEffects": [

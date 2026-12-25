@@ -7,6 +7,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
+import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { resolveRuntime } from '../lib/runtime.mjs'
 import { verifyPlugin } from '../lib/verify.mjs'
@@ -257,6 +258,25 @@ test('integration: artifact hash and Git-head expectations fail at L0 before ins
     assert.equal(badGit.receipt.verdict, 'fail')
     assert.equal(badGit.receipt.highestLevel, 'L0')
     assert.equal(badGit.receipt.checks.find(item => item.id === 'L0.expectations').code, 'git-head-mismatch')
+
+    // A matching commit is not enough when uncommitted changes alter the packed artifact.
+    const dirtyRepo = path.join(sandbox.root, 'dirty-fixture')
+    fs.cpSync(path.join(FIXTURES, 'hello'), dirtyRepo, { recursive: true })
+    const git = (...args) => execFileSync('git', args, { cwd: dirtyRepo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+    git('init', '-q')
+    git('config', 'user.email', 'tester@example.invalid')
+    git('config', 'user.name', 'Tester')
+    git('add', '.')
+    git('commit', '-q', '-m', 'fixture base')
+    const head = git('rev-parse', 'HEAD')
+    fs.appendFileSync(path.join(dirtyRepo, 'package.json'), '\n', 'utf8')
+    const dirty = await verifyPlugin({ input: dirtyRepo, runtime, expectGitHead: head, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 120000 })
+    assert.equal(dirty.receipt.verdict, 'fail')
+    assert.equal(dirty.receipt.highestLevel, 'L0')
+    const dirtyCheck = dirty.receipt.checks.find(item => item.id === 'L0.expectations')
+    assert.equal(dirtyCheck.code, 'git-head-mismatch')
+    assert.ok(dirtyCheck.evidence.mismatches.includes('gitHeadDirty'))
+    assert.equal(dirty.receipt.checks.find(item => item.id === 'L1.install').status, 'skip')
     assertTempParentClean(sandbox)
   } finally {
     fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })

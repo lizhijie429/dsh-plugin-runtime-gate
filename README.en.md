@@ -44,7 +44,7 @@ dsh plugin --profile web add dsh-plugin-runtime-gate
 npx dsh-plugin-runtime-gate --help
 ```
 
-Host defaults (`cordis.patch.yml`): `enabled: true`, `maxAgeDays: 7`, `autoVerify: 'off'`, `runtimePath: ''`, `keepHistory: 50`. `autoVerify: 'on-stale'` only re-verifies plugins that already have a receipt and became stale after a DSH/plugin version change.
+Host defaults (`cordis.patch.yml`): `enabled: true`, `showInSettings: false`, `maxAgeDays: 7`, `autoVerify: 'off'`, `runtimePath: ''`, `keepHistory: 50`. `autoVerify: 'on-stale'` only re-verifies plugins that already have a receipt and became stale after a DSH/plugin version change.
 
 ## Quick start
 
@@ -92,7 +92,7 @@ Commands: `verify [plugin]`, `matrix [plugin]`, `runtime`, `help`.
 | `--with <path>` | Install a companion plugin alongside the target (repeatable); checks activation and patch composition |
 | `--expect-tarball-sha512 <sri>` | Fail at L0 unless the packed tarball matches the expected SHA-512 SRI |
 | `--expect-files-sha256 <digest>` | Fail at L0 unless the packed file digest matches |
-| `--expect-git-head <commit>` | Fail at L0 unless a directory input is at the expected Git commit |
+| `--expect-git-head <commit>` | Fail at L0 unless a directory input is at the expected Git commit and has a clean worktree (`sourceGit.dirty === false`) |
 | `--installed` | Pack an already-installed directory directly without lifecycle scripts (used by Host settings page) |
 | `--ignore-scripts` | Pass `--ignore-scripts` to `npm pack` |
 | `--keep-temp` | Keep the temporary DSH home/workspaces and print their path |
@@ -169,17 +169,22 @@ UI/status classification: `verified-scenarios`, `verified-loop`, `boot-only`, `s
 
 `matrix.json` (`schema/matrix.v1.schema.json`) groups receipts by plugin name+version+filesSha256 into subjects; each `(dshVersion, platform, arch, runnerVersion)` tuple keeps its newest receipt as one cell. `declaredAdmitted` (installer accepted) and `verdict`/`highestLevel` (observed evidence) stay separate.
 
+## Settings entry
+
+- **Plugin page (always available)**: open **Plugins** → the installed bundle → click **Runtime Gate ›** under its components. The row always registers `plugins.row.config`.
+- **DSH Settings dialog entry** (`showInSettings`, default `false`): tick **Show entry in DSH Settings dialog** on the plugin page and save to add **Runtime Gate** to the Settings dialog navigation; clear it and save to remove the entry. The change applies immediately.
+
 ## DSH Host settings page
 
-The bundle inserts row `runtime-gate` (`dsh-plugin-runtime-gate`). The browser client registers both DSH 0.3 surfaces inside `ctx.configForms.whileServed(['runtime-gate'], ...)`, so they disappear automatically when the Host stops serving the namespace:
+The bundle inserts row `runtime-gate` (`dsh-plugin-runtime-gate`). The plugin page is always available from `plugins.row.config`; the DSH Settings dialog entry is opt-in:
 
-- **Settings → Runtime Gate**: `settings.section` (id `runtime-gate`, order 90) and its monochrome 16px outline `settings.section.icon` (same id, `currentColor`).
 - **Plugins → this plugin row → Configure**: `plugins.row.config` (key `dsh-plugin-runtime-gate#runtime-gate`, locale namespace `settings.runtime-gate`).
+- **Settings → Runtime Gate**: `settings.section` (id `runtime-gate`, order 90) and its monochrome 16px outline `settings.section.icon` (same id, `currentColor`), registered only while `showInSettings` is `true` (default `false`). The browser client follows the served namespace through `ctx.configForms.whileServed(['runtime-gate'], ...)`.
 
 `dsh.client.inject` declares locale, ui-primitives, ui-settings and ui-plugin-manager; the client `inject` is `['slots', 'locale', 'configForms']`. Select controls use the shared DSH `Menu` + `IconChevronDownOutlineRegular` primitives, and all colours/radii come from `--dsw-alias-*` / `--dsw-radius-*` tokens.
 
 - Overview counts, current DSH version, registry receipt count and refresh.
-- Settings form for `enabled`, `maxAgeDays`, `autoVerify`, `runtimePath`, `keepHistory`. It reads the `configForms` snapshot (`loading` / `ready` / `error`, `value`, `writable`, `revision`) and subscribes to changes; Save submits atomic `{op:'set', path:[key], value}` operations for changed fields through `form.mutate(ops, revision)`; Restore defaults submits `{op:'unset', path:[key]}` for all five fields; Discard re-adopts the latest snapshot. Revision conflicts keep the dirty draft and ask for confirmation; read-only, loading and unavailable (with retry) states are separate.
+- Settings form for `enabled`, `showInSettings`, `maxAgeDays`, `autoVerify`, `runtimePath`, `keepHistory`. It reads the `configForms` snapshot (`loading` / `ready` / `error`, `value`, `writable`, `revision`) and subscribes to changes; Save submits atomic `{op:'set', path:[key], value}` operations for changed fields through `form.mutate(ops, revision)`; Restore defaults submits `{op:'unset', path:[key]}` for all six fields; Discard re-adopts the latest snapshot. Revision conflicts keep the dirty draft and ask for confirmation; read-only, loading and unavailable (with retry) states are separate.
 - Installed third-party plugin table with status badge, staleness reasons, latest evidence summary and receipt count.
 - Re-verify runs the same CLI against the discovered installed package dir in a temporary DSH_HOME; one job at a time, status polling, cancel request (including before the child process handle arrives). Package names are validated and must already be in the discovered list.
 - Copy command action for running the equivalent CLI verification manually.
@@ -216,7 +221,7 @@ The bundle inserts row `runtime-gate` (`dsh-plugin-runtime-gate`). The browser c
 - Headless mode does not render or exercise the web client UI, slash commands, child sessions or interactive approval panels; pure client plugins remain `inconclusive/client-only-not-covered`. Headless runs use `--approval-policy never`; optional `approval/request` and `user-questions/request` hooks are only counted if a real tool triggers them, not interactively approved.
 - Probe depends on empirically observed DSH 0.3.0-rc.5 hook signatures and loader state semantics (`state === 2` active) and must be updated if DSH changes them. DSH `^0.3.0-rc.5` is the declared and tested baseline; `0.3.0-rc.4` and `0.2.x` are explicitly rejected. `matrix` only covers installed supported runtimes.
 - L4 scenarios cover only what the author declares; tool-call inputs are subset-matched and workspace globs are permissive by declaration. `activationWorkspaceChanges` relaxes the generic activation check; broad wildcard-only globs produce warnings.
-- `--with` composition auditing is a conservative parser of documented block-form `insert`/`update`/`remove` patches. It fails duplicate insert ids and cross-plugin overrides inside the verified group, records external/core overrides as warnings, and does not replace a full profile-wide conflict scanner.
+- `--with` composition auditing reads the DSH rc.5 flat patch format (top-level `- id:` overrides and `- insert:` row lists, including nested `group: true` rows) while still accepting legacy block-form `update`/`remove`. It fails duplicate insert ids and cross-plugin overrides inside the verified group, records external/core overrides as warnings, and does not replace a full profile-wide conflict scanner.
 - Receipts are hash-bound integrity evidence, not signed attestations or an audit ledger; npm provenance and commit/review identity must be checked externally (use `--expect-*` in CI).
 - Environment-specific build policies or transient Windows `EPERM` spawns may fail a run; plugin add/remove is retried once on transient `EPERM/EBUSY/EAGAIN/ETXTBSY`. `build-script-blocked` is reported, not auto-authorized in v0.1.
 
@@ -237,7 +242,7 @@ Root `action.yml` is a composite action. It installs DSH (default `0.3.0-rc.5`) 
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: lizhijie429/dsh-plugin-runtime-gate@v0.1.4
+- uses: lizhijie429/dsh-plugin-runtime-gate@v0.1.5
   with:
     plugin-path: .
     full: 'true'
@@ -271,8 +276,8 @@ cd dsh-plugin-runtime-gate
 # 1. Sync version, CHANGELOG and docs; start from a clean working tree
 npm run verify                                     # with a local DSH this also covers L1-L5 integration tests + pack:check
 git add .
-git commit -m "release: v0.1.4"
-git tag v0.1.4                                      # must equal package.json version (without the leading v)
+git commit -m "release: v0.1.5"
+git tag v0.1.5                                      # must equal package.json version (without the leading v)
 git push origin main --tags                         # triggers publish.yml
 ```
 

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "运行时门禁",
-    "description": "在隔离的临时 DSH profile 中验证插件能否安装、激活并跑通真实 agent loop；展示已安装插件的运行时验证证据与兼容性矩阵。非官方、非安全审计。"
+    "description": "在隔离的临时 DSH profile 中验证插件能否安装、激活并跑通真实 agent loop；展示已安装插件的运行时验证证据与兼容性矩阵。非官方、非安全审计。设置页可从「插件」页的插件行打开，默认不占用 DSH 设置弹窗入口（showInSettings=false），可在设置页勾选开启。"
   }
 }

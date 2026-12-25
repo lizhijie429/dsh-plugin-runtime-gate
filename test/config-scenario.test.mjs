@@ -7,7 +7,7 @@ import { AUTO_VERIFY_MODES, CONFIG_FIELDS, DEFAULTS, currentConfigValue, findCon
 import { SCENARIO_CONFIG_FILENAME, ScenarioConfigError, findScenarioConfig, normalizeScenarioConfig, readScenarioConfig } from '../lib/scenario.mjs'
 
 test('config: defaults and volatile refs normalize safely', () => {
-  assert.deepEqual(liveConfigValues(normalizeConfig({})), { enabled: true, maxAgeDays: 7, autoVerify: 'off', runtimePath: '', keepHistory: 50 })
+  assert.deepEqual(liveConfigValues(normalizeConfig({})), { enabled: true, showInSettings: false, maxAgeDays: 7, autoVerify: 'off', runtimePath: '', keepHistory: 50 })
   const ref = { get: () => ({ enabled: false, maxAgeDays: 30, autoVerify: 'on-stale', runtimePath: '  D:\\dsh  ', keepHistory: 12 }) }
   assert.deepEqual(currentConfigValue(ref), ref.get())
   const normalized = normalizeConfig(ref)
@@ -18,7 +18,7 @@ test('config: defaults and volatile refs normalize safely', () => {
   assert.equal(normalized.keepHistory, 12)
   assert.deepEqual(normalized.warnings, [])
   assert.deepEqual(AUTO_VERIFY_MODES, ['off', 'on-stale'])
-  assert.equal(CONFIG_FIELDS.length, 5)
+  assert.equal(CONFIG_FIELDS.length, 6)
 })
 
 test('config: malformed legacy values fall back to defaults with warnings', () => {
@@ -113,3 +113,35 @@ test('scenario: readScenarioConfig and findScenarioConfig handle BOM and missing
   }
 })
 
+
+test('scenario: profilePatch rejects absolute, traversal, directory and symlink escapes', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'runtime-gate-patch-path-'))
+  try {
+    const plugin = path.join(root, 'plugin')
+    fs.mkdirSync(path.join(plugin, 'patches'), { recursive: true })
+    const outside = path.join(root, 'outside.yml')
+    fs.writeFileSync(outside, '- insert: []\n')
+    const inside = path.join(plugin, 'patches', 'ok.yml')
+    fs.writeFileSync(inside, '- insert: []\n')
+    const base = { schemaVersion: 1, scenarios: [{ name: 's', prompt: 'p', llm: [{ text: 'ok' }] }] }
+    assert.equal(normalizeScenarioConfig({ ...base, profilePatch: 'patches/ok.yml' }, { baseDir: plugin }).profilePatch, inside)
+    for (const bad of [outside, '../outside.yml', 'patches/../../outside.yml', '..\\outside.yml']) {
+      assert.throws(() => normalizeScenarioConfig({ ...base, profilePatch: bad }, { baseDir: plugin }), ScenarioConfigError, bad)
+    }
+    fs.mkdirSync(path.join(plugin, 'directory.yml'))
+    assert.throws(() => normalizeScenarioConfig({ ...base, profilePatch: 'directory.yml' }, { baseDir: plugin }), ScenarioConfigError)
+    let linked = false
+    try {
+      fs.symlinkSync(outside, path.join(plugin, 'link.yml'))
+      linked = true
+    } catch {
+      // Creating symlinks may require elevation on Windows; the lexical and
+      // realpath containment checks are still exercised by the cases above.
+    }
+    if (linked) {
+      assert.throws(() => normalizeScenarioConfig({ ...base, profilePatch: 'link.yml' }, { baseDir: plugin }), ScenarioConfigError)
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

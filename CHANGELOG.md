@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.5 — 2026-12-25
+
+- **Opt-in DSH Settings dialog entry**: added `showInSettings` (default `false`) to Host config schema/normalization and the settings page. `plugins.row.config` is always registered; `settings.section` and its navigation icon are registered only while `showInSettings` is on and are added/removed live on save.
+- **Unified settings titles**: the DSH Settings navigation label and page heading both use “运行时门禁” / “Runtime Gate”, matching the Plugins page card.
+- **Composition audit matches DSH rc.5**: `lib/composition.mjs` now parses the real flat `- id:` overrides and `- insert:` row lists (including nested `group: true` rows) while retaining legacy block-form `update`/`remove`; docs no longer claim a block-only dialect.
+- **Concurrent start guard**: `startVerify` reserves the single-job slot before awaiting the async status board; simultaneous requests now return one `202` and one `409` and spawn only one verification child.
+- **Profile-patch containment and BOM handling**: `profilePatch` rejects absolute, traversal, symlink-escape and non-regular-file targets; explicit and in-package patches are copied to a BOM-free artifact before DSH parses them, and probe-observation failures include the sanitized DSH stderr excerpt.
+- **Receipt privacy and workspace assertions**: path redaction now covers spaces, parentheses, arbitrary POSIX roots and exact known roots; declared child globs cover the parent directory entry emitted by snapshots; `--expect-git-head` now requires a clean worktree (`gitHeadDirty`).
+- **Docs**: README/README.en, docs/DETAIL.md, CHANGELOG and the GitHub Pages landing page document the plugin-page entry, the opt-in DSH Settings dialog entry and the clean-worktree Git-head requirement; vendor README package name corrected.
+- **Tests**: 103 total pass, including real-DSH rc.5 integration; `pack:check` passes for 45 files.
+
 ## 0.1.4
 
 - **Tarball L4 auto-discovery**: verifying a `.tgz` now reads `package/dsh-plugin-runtime-gate.config.json` from inside the packed artifact (including a package-relative `profilePatch`) instead of silently skipping L4; `activationWorkspaceChanges` follows the same path. Explicit `--config` still wins. Packaged configs with absolute/traversal `profilePatch` are rejected as invalid scenario config.

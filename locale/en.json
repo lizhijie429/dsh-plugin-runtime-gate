@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Runtime Gate",
-    "description": "Verify packed DSH plugins in an isolated temporary profile with a local mock LLM, inspect runtime evidence and compatibility status for installed plugins. Unofficial; not a security audit."
+    "description": "Verify packed DSH plugins in an isolated temporary profile with a local mock LLM, inspect runtime evidence and compatibility status for installed plugins. Unofficial; not a security audit. Open the settings page from the plugin row on the Plugins page; the DSH Settings dialog entry is off by default (showInSettings=false) and can be enabled in the settings page."
   }
 }

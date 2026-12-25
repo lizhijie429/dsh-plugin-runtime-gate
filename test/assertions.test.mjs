@@ -79,7 +79,10 @@ test('assertions: snapshots diff added/changed/removed and glob matching', () =>
     assert.equal(matchWorkspacePattern('out/a.txt', 'out/**'), true)
     assert.equal(matchWorkspacePattern('literal[1].txt', 'literal[1].txt'), true)
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true })
+    // Windows can briefly hold directory handles after file writes (indexers,
+    // antivirus); retry cleanup instead of turning a transient lock into a flaky
+    // test failure.
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
 })
 
@@ -234,4 +237,43 @@ test('assertions: a text-only scenario only requires hooks it can reach', () => 
   const missingModelHook = evaluateScenario({ scenario, run, observations: makeObs({ hooks: { 'system-prompt/assemble': 1 } }), mockState: run.mockState }).find(item => item.id === 'L4.scenario.text only.hook-chain')
   assert.equal(missingModelHook.status, 'fail')
   assert.match(missingModelHook.message, /agent\/pre-step/)
+})
+test('assertions: a declared child glob allows the parent directory entry it creates', () => {
+  const changes = [
+    { path: GENERIC_PROBE_FILE, kind: 'added' },
+    { path: 'out', kind: 'added', directory: true },
+    { path: 'out/report.txt', kind: 'added' },
+  ]
+  const run = makeRun({ workspaceChanges: changes })
+  const generic = evaluateGenericGate({ run, observations: makeObs(), manifest, targetName: 'demo-plugin', allowedWorkspaceChanges: ['out/*.txt'] }).find(item => item.id === 'L3.workspace')
+  assert.equal(generic.status, 'pass', generic.message)
+
+  const scenario = {
+    name: 'dir glob', prompt: 'p', timeoutSec: undefined,
+    llm: [{ kind: 'text', text: 'Done.' }],
+    expect: { toolsAvailable: [], toolCalls: [], toolResultContains: undefined, systemPromptContains: [], workspaceChanges: ['out/*.txt'], exitCode: 0, finalTextContains: 'Done.' },
+  }
+  const scenarioRun = makeRun({
+    events: [{ type: 'final', reason: { kind: 'completed' }, text: 'Done.' }],
+    workspaceChanges: [{ path: 'out', kind: 'added', directory: true }, { path: 'out/report.txt', kind: 'added' }],
+  })
+  const observations = makeObs({ hooks: { 'system-prompt/assemble': 1, 'agent/pre-step': 1, 'agent/request': 1, 'llm/stream': 1 } })
+  const check = evaluateScenario({ scenario, run: scenarioRun, observations, mockState: scenarioRun.mockState }).find(item => item.id === 'L4.scenario.dir glob.workspace')
+  assert.equal(check.status, 'pass', check.message)
+
+  const unexpectedRun = makeRun({
+    events: [{ type: 'final', reason: { kind: 'completed' }, text: 'Done.' }],
+    workspaceChanges: [{ path: 'out', kind: 'added', directory: true }, { path: 'out/secret.bin', kind: 'added' }],
+  })
+  const failed = evaluateScenario({ scenario, run: unexpectedRun, observations, mockState: unexpectedRun.mockState }).find(item => item.id === 'L4.scenario.dir glob.workspace')
+  assert.equal(failed.status, 'fail')
+  assert.match(failed.message, /out\/secret\.bin/)
+})
+
+test('assertions: missing probe observations include the DSH stderr diagnostic', () => {
+  const run = makeRun({ stderr: 'dsh: fatal uncaught exception: Error: failed to parse overlay /tmp/bad.yml: Unexpected scalar' })
+  const check = evaluateGenericGate({ run, observations: undefined, manifest, targetName: 'demo-plugin' }).find(item => item.id === 'L2.activate')
+  assert.equal(check.status, 'fail')
+  assert.equal(check.code, 'probe-observations-missing')
+  assert.match(check.message, /failed to parse overlay/)
 })

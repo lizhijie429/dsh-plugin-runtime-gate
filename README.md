@@ -25,8 +25,8 @@
 - **声明与实测分离**：收据区分 `declared.admitted`（官方安装器是否接纳）与观测结论；`--allow-version` 仅在临时 profile 内授予 exact-version 豁免，用于证明“声明过窄但实测可运行”，绝不改动真实 profile。
 - **升级与伴生组合**：`--from <old>` 先装旧版再升级，检查版本替换与 bundle 行是否被丢弃；`--with <path>`（可重复）在同一临时 profile 装入伴生插件并检查其激活，另审计 `cordis.patch.yml` 的重复 insert id 与跨插件覆盖。
 - **作者场景**：通过 `dsh-plugin-runtime-gate.config.json` 声明模型脚本、工具调用、系统提示、工作区与最终文本断言；纯文本、工具与内置写/改场景按实际可达 Hook 分级要求。
-- **可审计证据**：生成哈希绑定的 `receipt.json` / `summary.md` 与多运行时 `matrix.json` / `matrix.md`；支持 `--expect-tarball-sha512` / `--expect-files-sha256` / `--expect-git-head` 在安装前拦截非审核产物，并记录目录输入的 Git commit/dirty 状态。
-- **CI 与设置页**：根目录提供可复用 composite GitHub Action；在 DSH“设置 → 运行时门禁”查看已安装第三方插件的状态、证据过期原因，并手动重新验证或取消任务。
+- **可审计证据**：生成哈希绑定的 `receipt.json` / `summary.md` 与多运行时 `matrix.json` / `matrix.md`；支持 `--expect-tarball-sha512` / `--expect-files-sha256` / `--expect-git-head` 在安装前拦截非审核产物；`--expect-git-head` 还要求目录输入工作树干净，目录输入的 Git commit/dirty 状态会写入收据。
+- **CI 与设置页**：根目录提供可复用 composite GitHub Action；在插件设置页查看已安装第三方插件的状态、证据过期原因，并手动重新验证或取消任务。设置页可从「插件」页的插件行打开；`showInSettings` 默认关闭，开启后也会出现在 DSH「设置 → 运行时门禁」。
 
 ## 工作方式
 
@@ -49,7 +49,7 @@ dsh plugin --profile web add dsh-plugin-runtime-gate
 # 等价的简洁形式：dsh plugin add dsh-plugin-runtime-gate
 ```
 
-仅使用 CLI：`npx dsh-plugin-runtime-gate --help`。安装为 DSH 插件后，打开 **设置 → 运行时门禁** 使用设置页。
+仅使用 CLI：`npx dsh-plugin-runtime-gate --help`。安装为 DSH 插件后，在 **插件** 页点击组件行 **运行时门禁 ›** 打开设置页；DSH 设置弹窗入口默认关闭（`showInSettings: false`），可在设置页勾选开启。
 
 ## 使用
 
@@ -131,13 +131,20 @@ npx dsh-plugin-runtime-gate verify ./my-plugin.tgz --expect-tarball-sha512 sha51
 
 `expect` 还支持 `systemPromptContains`、`workspaceChanges`、`exitCode` 等断言；完整字段见 [`schema/scenario.v1.schema.json`](schema/scenario.v1.schema.json) 与 [`examples/dsh-plugin-runtime-gate.config.json`](examples/dsh-plugin-runtime-gate.config.json)。
 
+## 设置入口
+
+插件设置页始终可以从 **插件** 页打开：进入已安装的插件包，在「包含的组件」中点击 **运行时门禁 ›**。
+
+**DSH 设置弹窗入口**（`showInSettings`，默认 `false`）：在插件设置页勾选「在 DSH 设置弹窗中显示入口」并保存后，**设置** 弹窗左侧导航会显示「运行时门禁」；取消勾选并保存即可移除。修改保存后即时生效。
+
 ## 基本配置
 
-DSH 设置页（**设置 → 运行时门禁**）可修改：
+插件设置页（**插件** 页组件行「运行时门禁 ›」；开启 `showInSettings` 后也可从 **设置 → 运行时门禁** 打开）可修改：
 
 | 字段 | 默认值 | 说明 |
 |---|---|---|
 | `enabled` | `true` | 总开关；关闭后设置接口拒绝触发验证 |
+| `showInSettings` | `false` | 是否在 DSH 设置弹窗左侧导航显示入口；默认关闭，开启后仍保留插件页入口 |
 | `maxAgeDays` | `7` | 收据超过该天数显示为证据过旧 |
 | `autoVerify` | `off` | `on-stale` 仅自动重验已有收据且已过期的插件 |
 | `runtimePath` | `''` | 显式 DSH 运行时路径；留空自动探测 |
@@ -148,7 +155,7 @@ DSH 设置页（**设置 → 运行时门禁**）可修改：
 - 不是安全审计或沙箱；插件代码仍以当前用户权限运行。收据哈希只证明内容未被误改，不是签名；npm provenance 需由 npm registry 侧核验。
 - 使用 Mock LLM，不评估真实模型回答质量、真实网络工具或多模态行为。
 - 不执行前端 UI、slash command、child session 或可交互审批面板；纯客户端插件会得到 `inconclusive`。headless 固定 `--approval-policy never`，`approval/request` 等可选 Hook 仅在真实触发时观测，不进行交互式批准流程。
-- `--with` 的组合审计只解析文档化的块式 `insert`/`update`/`remove` cordis patch；对核心/外部行的覆盖只记 warning，不替代完整 profile 级冲突分析。
+- `--with` 的组合审计解析 DSH rc.5 的扁平 `- id:` 覆盖与 `- insert:` 补丁（含 group 子行，并兼容旧块式 `update`/`remove`）；对核心/外部行的覆盖只记 warning，不替代完整 profile 级冲突分析。
 - 不修改真实用户 profile；`--allow-version` 的 exact-version 豁免也只写入临时 `DSH_HOME` 并在收据中标记。
 - 版本基线为 DSH `^0.3.0-rc.5`；`0.3.0-rc.4`、`0.2.2-rc.x` 会被明确拒绝，不宣称兼容。多运行时矩阵只覆盖本机已安装且满足基线的运行时。
 
@@ -158,7 +165,7 @@ DSH 设置页（**设置 → 运行时门禁**）可修改：
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: lizhijie429/dsh-plugin-runtime-gate@v0.1.4
+- uses: lizhijie429/dsh-plugin-runtime-gate@v0.1.5
   with:
     plugin-path: .
     full: 'true'

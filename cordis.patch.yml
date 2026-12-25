@@ -8,6 +8,9 @@
       config:
         # Master switch for the settings API, status board and opt-in auto verification.
         enabled: true
+        # Show this plugin in the DSH Settings dialog navigation. Off by default;
+        # the plugin page stays reachable from the Plugins page row.
+        showInSettings: false
         # A receipt older than this is shown as aged (evidence still readable).
         maxAgeDays: 7
         # off: only mark stale receipts; on-stale: re-verify plugins that already

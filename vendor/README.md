@@ -1,6 +1,6 @@
 # Vendored dependencies
 
-`dsh-root-temp-guard` must work when it is loaded from a plain directory
+`dsh-plugin-runtime-gate` must work when it is loaded from a plain directory
 (desktop profile `insert` by absolute path) where no `node_modules` exists, so
 the two packages below are vendored instead of declared as npm dependencies.
 

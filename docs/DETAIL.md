@@ -1,6 +1,6 @@
 # dsh-plugin-runtime-gate — 实现细节
 
-本文描述 `0.1.4` 的架构、验证管线、隔离边界与测试策略。面向使用者的说明见根目录 `README.md` / `README.en.md`。
+本文描述 `0.1.5` 的架构、验证管线、隔离边界与测试策略。面向使用者的说明见根目录 `README.md` / `README.en.md`。
 
 ## 1. 总览
 
@@ -9,7 +9,7 @@
 1. **CLI**（`bin/dsh-plugin-runtime-gate.mjs` → `lib/cli.mjs`）：独立 Node 程序，负责打包、临时 profile 安装、Mock LLM、断言、收据/矩阵/注册表。
 2. **DSH Host 插件**（`index.mjs`，bundle row `runtime-gate`）：挂载设置页 API 与只读工具，把显式验证请求转成后台 CLI 子进程；不直接导入 DSH 官方内部包，不修改用户 profile。
 
-客户端（`lib/client.js`）是 DSH Web 模块加载器格式的浏览器脚本：配置读写通过 DSH 共享的 `ctx.configForms`，状态板与显式验证/取消通过受保护的 `/runtime-gate/api` 与 Host 通信。
+客户端（`lib/client.js`）是 DSH Web 模块加载器格式的浏览器脚本：配置读写通过 DSH 共享的 `ctx.configForms`，状态板与显式验证/取消通过受保护的 `/runtime-gate/api` 与 Host 通信。插件设置页始终通过 `plugins.row.config` 从插件行打开；DSH 设置弹窗入口（`settings.section` 与导航图标）由配置项 `showInSettings` 控制，默认关闭，开启后即时注册、关闭后即时移除。
 
 ## 2. 模块表
 
@@ -19,7 +19,7 @@
 | `lib/config.mjs` | Host 配置默认值、规范化、字段表、冲突检查、补丁校验 |
 | `lib/schema.mjs` | vendored schemastery 的 volatile 根 schema |
 | `lib/scenario.mjs` | L4 `dsh-plugin-runtime-gate.config.json` 校验与查找（含 tarball 包内自动发现） |
-| `lib/composition.mjs` | 保守解析 bundle patch 的 `insert`/`update`/`remove` 行，检测重复 insert id、跨插件覆盖及外部覆盖 warning |
+| `lib/composition.mjs` | 解析 DSH rc.5 顶层扁平 `- id:` 覆盖与 `- insert:` 行（含 group 嵌套子行，兼容旧块式 `update`/`remove`），检测重复 insert id、跨插件覆盖及外部覆盖 warning |
 | `lib/tar.mjs` | 零依赖 ustar+gzip 创建/读取、`filesSha256`、SRI SHA-512、读取 tar 内 manifest |
 | `lib/env.mjs` | 正向允许列表环境构造、Windows 系统根变量归一化/展开、PATH 前置、大小写不敏感读取 |
 | `lib/process.mjs` | 无 shell 子进程、有界尾部输出、超时进程树终止、诊断脱敏 |
@@ -43,7 +43,7 @@
 ## 3. 验证管线（`verifyPlugin`）
 
 1. **解析运行时**：`resolveRuntime` 选择候选并读取 `--version`；显式指定不支持版本直接抛 `runtime-unsupported`（CLI 退出 2，不生成收据）。
-2. **打包与 L0 身份**：在 `os.tmpdir()/dsh-plugin-runtime-gate-*/pack` 中执行 `npm pack --json --pack-destination`（本地目录）或直接读取 `.tgz`；`--installed` 使用 `createTarGz` 直接打包目录（跳过 `node_modules`/`.git`，不执行生命周期脚本），并把内存中的 tar 写回临时 `pack/` 后交给 DSH 安装器。读取 tar 内 manifest，计算 `tarballSha512`/`filesSha256`，返回 `entries`。目录输入在可用时记录 `git rev-parse HEAD` 与 `git status --porcelain` 为 `sourceGit`。启用 `--expect-tarball-sha512`/`--expect-files-sha256`/`--expect-git-head` 时在安装前比较；不一致产生 `L0.expectations` fail 并跳过 L1–L5。
+2. **打包与 L0 身份**：在 `os.tmpdir()/dsh-plugin-runtime-gate-*/pack` 中执行 `npm pack --json --pack-destination`（本地目录）或直接读取 `.tgz`；`--installed` 使用 `createTarGz` 直接打包目录（跳过 `node_modules`/`.git`，不执行生命周期脚本），并把内存中的 tar 写回临时 `pack/` 后交给 DSH 安装器。读取 tar 内 manifest，计算 `tarballSha512`/`filesSha256`，返回 `entries`。目录输入在可用时记录 `git rev-parse HEAD` 与 `git status --porcelain` 为 `sourceGit`。启用 `--expect-tarball-sha512`/`--expect-files-sha256`/`--expect-git-head` 时在安装前比较；`--expect-git-head` 除 commit 外还要求 `sourceGit.dirty === false`（否则 mismatch 为 `gitHeadDirty`）；不一致产生 `L0.expectations` fail 并跳过 L1–L5。
 3. **隔离目录**：创建 `home/`、`workspaces/`、`artifacts/`、`pack/`。所有 DSH 子进程使用 `DSH_HOME=<temp>/home`。
 4. **L1 安装（升级/豁免/伴生）**：`--from <old>` 先把旧版打入 `pack/upgrade-from/` 并安装到同一临时 profile，检查旧版 bundle 基线后写 `L1.upgrade-from`；随后安装目标。安装失败若被识别为兼容性拒绝，且显式传入 `--allow-version`，则在该临时 profile 中运行 `dsh plugin --profile headless allow-version <name@version> --dsh-version <exact> --accept-risk` 并重试一次 `add`；成功时 `declared = { admitted:false, exempted:true, exemption:'temp-exact-version' }` 并写 warning。bundle 目标必须出现在 `dsh.profile.bundles`（升级场景缺失代码为 `upgrade-bundle-dropped`）；读取 `profiles/headless/node_modules/<name>/package.json` 核对已安装版本。`--with <path>` 逐个打包并安装伴生插件到同一临时 profile，校验 bundle 选中，记录 `observations.companions`。最后运行 `auditComposition` 审计目标与伴生包的 bundle patch：重复 insert id 或跨插件覆盖使 `L1.composition` fail；外部/核心行覆盖与自覆盖进入 warnings 和 `observations.composition`。随后安装内存生成的 `dsh-runtime-gate-probe` 普通依赖。
 5. **Overlay 与 L4 配置发现**：写 `profile-overlay.yml`，`insert` 探针行 `id: runtime-gate-probe, name: 'dsh-runtime-gate-probe'`；若目标没有 `dsh.bundle`，再 `insert` 目标行 `id: runtime-gate-target, name: '<targetName>'`；`--with` 的 plain 伴生包以 `runtime-gate-companion-N` 行插入。L4 配置优先使用 `--config`，其次在目录输入中查找，最后从 tarball 的 `entries` 提取 `package/dsh-plugin-runtime-gate.config.json` 到 `pack/scenario-source/`；若配置声明 `profilePatch`，只允许包内相对路径并把对应 entry 提取到同一相对位置后再交给 `readScenarioConfig`。卸载检查使用仅含探针的 overlay。
@@ -136,8 +136,8 @@
 `lib/client.js` 调用 `window.__ModuleLoader__.load({ id: 'dsh-plugin-runtime-gate', factory(require) { ... } })`，`require('react')` 与 `require('@deepseek-ai/dsh-client-ui-primitives/client')`（`Menu`、`IconChevronDownOutlineRegular`），用 `React.createElement` 构建界面。`inject = ['slots', 'locale', 'configForms']`；`apply(ctx)`：
 
 - `ctx.locale.register('settings.runtime-gate', { zh, en })`；
-- 在 `ctx.configForms.whileServed(['runtime-gate'], ...)` 内取 `ctx.configForms.get('runtime-gate')`，注册 `settings.section`（id `runtime-gate`，order 90，label `t('label')`）、`settings.section.icon`（同 id，16px 单色 outline）与 `plugins.row.config`（key `dsh-plugin-runtime-gate#runtime-gate`，locale NS，order 40），返回清理函数；缺少 `configForms` 时只注册字典；
-- 配置状态：订阅 `form.getSnapshot()` 的 `status/value/writable/revision`；`edit` 草稿通过 `adoptDraft` 在快照刷新时保留未保存修改；保存只提交变化字段的 `{op:'set', path:[key], value}`，恢复默认提交 5 个 `{op:'unset', path:[key]}`，均带 snapshot revision；`mutate` 返回 false 视为冲突并保留草稿；
+- 在 `ctx.configForms.whileServed(['runtime-gate'], ...)` 内取 `ctx.configForms.get('runtime-gate')`，始终注册 `plugins.row.config`（key `dsh-plugin-runtime-gate#runtime-gate`，locale NS，order 40）；订阅配置快照，仅当 `showInSettings === true`（默认 `false`）时通过 `ctx.slots.inject` 注册 `settings.section`（id `runtime-gate`，order 90，label `t('label')`）与 `settings.section.icon`（同 id，16px 单色 outline），配置变化时自动增删；缺少 `configForms` 时只注册字典；
+- 配置状态：订阅 `form.getSnapshot()` 的 `status/value/writable/revision`；`edit` 草稿通过 `adoptDraft` 在快照刷新时保留未保存修改；保存只提交变化字段的 `{op:'set', path:[key], value}`，恢复默认提交 6 个 `{op:'unset', path:[key]}`，均带 snapshot revision；`mutate` 返回 false 视为冲突并保留草稿；
 - 状态板状态：`board`、`boardError`、`boardBusy`、`actionBusy`、`toast`；`running` 存在时每 1.5 秒静默轮询；`verify`/`cancel`/复制命令；API 不可用只降级状态区，不影响配置表单；
 - 页面视觉：1080px 最大宽度、hero + 即时生效 badge、token-only 卡片/表格/按钮、fixed 视口夹取提示气泡、右下角 overlay toast；
 - 纯 helper 与 `CSS`/`SECTION_ICON` 挂在 `exports.__settings` 供 Node 测试直接加载验证。
@@ -167,7 +167,7 @@
 - **不导入官方内部包**：`declared` 的接纳结论来自真实 `dsh plugin add` 输出，而不是自行重实现 semver 规则；`evaluatePluginCompatibility` 的来源字段保留 `dsh-evaluator` 枚举但首版未使用。
 - **临时豁免只存在临时 profile**：`--allow-version` 调用 DSH 自己的 `allow-version --accept-risk` 写入临时 profile 的兼容性豁免文件，不触碰真实 `DSH_HOME`；收据保留 `admitted:false`，避免把“被官方拒绝但实测可跑”误写成声明通过。
 - **升级与伴生验证的边界**：`--from` 与 `--with` 仍全部发生在全新临时 profile 中；不验证真实用户 profile 的迁移，也不推断未传 `--with` 的其他插件组合。
-- **组合审计采用保守块式解析**：只识别 `- insert:`/`- update:`/`- remove:` 下的直接 `- id:` 行，忽略 config 内部嵌套 id；这不是完整 YAML 解析器，解析不到的写法会漏报而不是误报。外部/核心行覆盖仅作 warning，不武断视为错误。
+- **组合审计采用保守的结构化行解析**：按 DSH 0.3.0-rc.5 的 `PatchOptions` 识别顶层 `- id:` 覆盖/禁用与 `- insert:` 行及其 `group: true` 子行，同时兼容旧块式 `- update:`/`- remove:`；普通行 config 内部的数据列表 `id` 会被忽略。这不是完整 YAML 解析器，flow 写法等解析不到的写法会漏报而不是误报。外部/核心行覆盖仅作 warning，不武断视为错误。
 - **旧版本运行时不支持**：`^0.3.0-rc.5` 基线由 `engines.dsh` 与运行时过滤器共同强制；社区若需 rc.4/0.2.x 证据必须在对应运行时重新实测后才能放宽，不能用文档承诺替代。
 - **直接打包已安装目录**：Host 设置页只有已安装内容且可能没有 npm，因此用 `--installed` 直接构造 tar（跳过 `node_modules`/`.git`）；CLI 对作者目录仍使用 `npm pack` 以尊重发布白名单与 prepack。
 - **不实现构建许可自动授予**：pnpm 构建脚本被阻止时只识别为 `build-script-blocked`，避免在验证中自动放宽供应链安全策略。

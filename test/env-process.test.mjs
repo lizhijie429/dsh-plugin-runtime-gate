@@ -120,3 +120,23 @@ test('env: normalizes Windows root variables so unexpanded ProgramData cannot cr
     for (const key of ['SystemRoot', 'windir', 'SystemDrive', 'ProgramData', 'ComSpec']) assert.equal(/%[A-Za-z_]+%/.test(envGet(env, key) ?? ''), false, key + ' must not stay unexpanded')
   }
 })
+
+test('process: redaction handles spaces, parentheses, arbitrary POSIX roots and concrete roots', () => {
+  const samples = [
+    ['failed in C:\\Users\\Alice Smith\\My Project\\secret.txt', []],
+    ['failed at /tmp/project(alpha)/private/file.txt', []],
+    ['failed at /tmp/my project/private/file.txt', []],
+    ['TMPDIR=/data/tmp/project/secret.txt', []],
+    ['open /var/tmp/alice/repo/file.txt failed', []],
+  ]
+  for (const [sample] of samples) {
+    const out = redactDiagnosticPaths(sample)
+    assert.ok(out.includes('<path>'), sample)
+    for (const leaked of ['Alice', 'My Project', 'project(alpha)', 'my project', '/data/tmp', 'secret.txt']) {
+      assert.equal(out.includes(leaked), false, sample + ' leaked ' + leaked + ' as ' + out)
+    }
+  }
+  assert.equal(redactDiagnosticPaths('open /var/tmp/alice/repo/file.txt failed'), 'open <path> failed')
+  assert.equal(redactDiagnosticPaths('see https://example.com/a/b'), 'see https://example.com/a/b')
+  assert.equal(redactDiagnosticPaths('failed at C:\\Users\\Alice Smith\\secret.txt', ['C:\\Users\\Alice Smith']), 'failed at <path>')
+})

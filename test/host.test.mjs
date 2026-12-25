@@ -141,7 +141,7 @@ test('host controller: status board exposes live config and no custom config mut
     const status = await controller.getStatus()
     assert.equal(status.ok, true)
     assert.equal(status.plugins.length, 2)
-    assert.equal(status.fields.length, 5)
+    assert.equal(status.fields.length, 6)
     assert.equal(status.config.maxAgeDays, 14)
     assert.equal(status.config.autoVerify, 'on-stale')
     assert.equal(status.defaults.maxAgeDays, 7)
@@ -368,5 +368,35 @@ test('Host entry: loader/volatile-update re-arms autoVerify and the read-only to
   } finally {
     globalThis.setTimeout = originalSetTimeout
     if (typeof dispose === 'function') dispose()
+  }
+})
+
+test('host controller: simultaneous startVerify calls reserve the slot before the async board lookup', async () => {
+  const fixture = makeHostFixture()
+  const env = { Path: process.env.Path, PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, DSH_HOME: fixture.home }
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  let calls = 0
+  const spawn = async () => {
+    calls += 1
+    await gate
+    return { ok: true, code: 0, timedOut: false, stdout: '', stderr: '', error: undefined }
+  }
+  const controller = createVerifyController({ ctx: fixture.ctx, configNow: () => normalizeConfig({}), env, stateDir: path.join(fixture.home, 'runtime-gate'), spawn, cliPath: 'fake-cli.mjs', node: { command: 'fake-node', env: {} } })
+  try {
+    const [first, second] = await Promise.all([
+      controller.startVerify('@scope/bundle'),
+      controller.startVerify('@scope/bundle'),
+    ])
+    assert.deepEqual([first.status, second.status].sort(), [202, 409])
+    assert.equal(calls, 1, 'only the reserved job may spawn a child')
+    assert.equal((await controller.getStatus()).running.name, '@scope/bundle')
+    release()
+    await new Promise(resolve => setTimeout(resolve, 30))
+    assert.equal((await controller.getStatus()).running, null)
+  } finally {
+    release()
+    controller.dispose()
+    fs.rmSync(fixture.root, { recursive: true, force: true })
   }
 })
