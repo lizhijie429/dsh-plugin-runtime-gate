@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6 — 2026-12-25
+
+- **Plugin details render the packaged README**: the locale metadata already omitted `meta.detail`, so DSH falls back to `README.md`; this release adds a manifest regression for that contract and appends sibling-plugin title links to the end of `README.md` / `README.en.md` (DSH Task Notifier, Temp file, Push Privacy Guard GitHub repositories).
+- **Docs**: README/README.en examples point at `v0.1.6`; `docs/DETAIL.md` updated for this release.
+- **Tests**: 104 pass including real-DSH rc.5 integration; `pack:check` passes for 45 files.
+
 ## 0.1.5 — 2026-12-25
 
 - **Opt-in DSH Settings dialog entry**: added `showInSettings` (default `false`) to Host config schema/normalization and the settings page. `plugins.row.config` is always registered; `settings.section` and its navigation icon are registered only while `showInSettings` is on and are added/removed live on save.

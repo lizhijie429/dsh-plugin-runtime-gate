@@ -165,7 +165,7 @@ npx dsh-plugin-runtime-gate verify ./my-plugin.tgz --expect-tarball-sha512 sha51
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: lizhijie429/dsh-plugin-runtime-gate@v0.1.5
+- uses: lizhijie429/dsh-plugin-runtime-gate@v0.1.6
   with:
     plugin-path: .
     full: 'true'
@@ -191,3 +191,9 @@ npx dsh-plugin-runtime-gate verify ./my-plugin.tgz --expect-tarball-sha512 sha51
 ## License
 
 MIT
+
+## 其他插件
+
+- [DSH 任务通知](https://github.com/lizhijie429/dsh-task-notifier)
+- [临时文件](https://github.com/lizhijie429/dsh-root-temp-guard)
+- [推送隐私检查](https://github.com/lizhijie429/dsh-push-privacy-guard)

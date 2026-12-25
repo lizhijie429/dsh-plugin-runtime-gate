@@ -53,6 +53,29 @@ test('manifest: bundle patch row id and default config stay aligned', () => {
   assert.equal(localeEn.meta.title, 'Runtime Gate')
 })
 
+test('manifest: plugin details fall back to README and README links the other plugins', () => {
+  for (const locale of ['en', 'zh']) {
+    const meta = JSON.parse(fs.readFileSync(path.join(ROOT, 'locale', `${locale}.json`), 'utf8')).meta
+    assert.equal(meta.detail, undefined, `${locale} meta.detail must be omitted so DSH renders README.md`)
+  }
+  const zh = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8')
+  for (const [title, repo] of [
+    ['DSH 任务通知', 'dsh-task-notifier'],
+    ['临时文件', 'dsh-root-temp-guard'],
+    ['推送隐私检查', 'dsh-push-privacy-guard'],
+  ]) {
+    assert.ok(zh.includes(`- [${title}](https://github.com/lizhijie429/${repo})`), `README.md must link ${title}`)
+  }
+  const en = fs.readFileSync(path.join(ROOT, 'README.en.md'), 'utf8')
+  for (const [title, repo] of [
+    ['DSH Task Notifier', 'dsh-task-notifier'],
+    ['Temp file', 'dsh-root-temp-guard'],
+    ['Push Privacy Guard', 'dsh-push-privacy-guard'],
+  ]) {
+    assert.ok(en.includes(`- [${title}](https://github.com/lizhijie429/${repo})`), `README.en.md must link ${title}`)
+  }
+})
+
 test('manifest: authored text files are BOM-free UTF-8 and JSON files parse', () => {
   const textExtensions = new Set(['.js', '.mjs', '.json', '.md', '.yml', '.yaml', '.svg', '.txt'])
   const skipDirs = new Set(['.git', 'node_modules', 'vendor', 'tmp'])

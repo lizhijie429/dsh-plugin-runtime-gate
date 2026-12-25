@@ -242,7 +242,7 @@ Root `action.yml` is a composite action. It installs DSH (default `0.3.0-rc.5`) 
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: lizhijie429/dsh-plugin-runtime-gate@v0.1.5
+- uses: lizhijie429/dsh-plugin-runtime-gate@v0.1.6
   with:
     plugin-path: .
     full: 'true'
@@ -276,8 +276,8 @@ cd dsh-plugin-runtime-gate
 # 1. Sync version, CHANGELOG and docs; start from a clean working tree
 npm run verify                                     # with a local DSH this also covers L1-L5 integration tests + pack:check
 git add .
-git commit -m "release: v0.1.5"
-git tag v0.1.5                                      # must equal package.json version (without the leading v)
+git commit -m "release: v0.1.6"
+git tag v0.1.6                                      # must equal package.json version (without the leading v)
 git push origin main --tags                         # triggers publish.yml
 ```
 
@@ -299,3 +299,8 @@ git push origin main --tags                         # triggers publish.yml
 
 MIT. Vendored files under `vendor/` retain their upstream MIT notices.
 
+## Other plugins
+
+- [DSH Task Notifier](https://github.com/lizhijie429/dsh-task-notifier)
+- [Temp file](https://github.com/lizhijie429/dsh-root-temp-guard)
+- [Push Privacy Guard](https://github.com/lizhijie429/dsh-push-privacy-guard)
