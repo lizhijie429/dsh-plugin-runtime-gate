@@ -1,0 +1,3 @@
+- insert:
+    - id: gate-host-services
+      name: 'dsh-gate-host-services'

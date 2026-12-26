@@ -24,7 +24,7 @@ jobs:
 
       - name: Verify reviewed artifact (advisory)
         id: gate
-        uses: lizhijie429/dsh-plugin-runtime-gate@v0.2.0
+        uses: lizhijie429/dsh-plugin-runtime-gate@v0.2.1
         with:
           plugin-path: dist/your-plugin-1.2.3.tgz
           dsh-version: '0.3.0-rc.5'

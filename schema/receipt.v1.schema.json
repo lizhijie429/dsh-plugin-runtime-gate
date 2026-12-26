@@ -53,6 +53,80 @@
         }
       }
     },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pnpm",
+        "install",
+        "hostServices"
+      ],
+      "properties": {
+        "pnpm": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "policySource",
+            "strictDepBuilds",
+            "allowBuilds"
+          ],
+          "properties": {
+            "policySource": {
+              "enum": [
+                "isolated-default",
+                "cli"
+              ]
+            },
+            "strictDepBuilds": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "allowBuilds": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "install": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "timeoutMs",
+            "preferOffline",
+            "offline",
+            "storeMode"
+          ],
+          "properties": {
+            "timeoutMs": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "preferOffline": {
+              "type": "boolean"
+            },
+            "offline": {
+              "type": "boolean"
+            },
+            "storeMode": {
+              "enum": [
+                "default",
+                "explicit"
+              ]
+            }
+          }
+        },
+        "hostServices": {
+          "enum": [
+            "none",
+            "web"
+          ]
+        }
+      }
+    },
     "subject": {
       "type": "object",
       "additionalProperties": false,

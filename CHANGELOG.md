@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1 — 2026-12-26
+
+- **Structured install diagnostics**: install failures now summarize both stdout and stderr, extract machine-readable `ERR_PNPM_*` / network codes, optionally read a bounded DSH diagnostics log inside the temporary root, and store sanitized `evidence.diagnostics`. Timeouts retain partial pnpm output and are reported as `inconclusive/install-timeout`; recognized network codes and offline cache misses (`ERR_PNPM_NO_OFFLINE_*`) are inconclusive, while deterministic errors such as `ERR_PNPM_FETCH_404` remain failures with their code attached.
+- **Opt-in pnpm policy and install controls**: added `--strict-dep-builds <true|false>`, repeatable `--allow-build <pkg>` / `--ignore-build <pkg>`, `--pnpm-store <dir>`, `--prefer-offline`, `--offline` and `--install-timeout <seconds>`. Policies are applied only to the temporary profile after DSH initializes it; pnpm 11 options are passed explicitly as `pnpm_config_*` and recorded as non-secret `environment` metadata. `build-script-blocked` under the isolated default policy is now `inconclusive` with a warning instead of a plugin `fail`; an explicit policy that still blocks remains `fail`.
+- **Real host service coverage**: added `--host-services <none|web>` which composes real official DSH `webServer`, `connection` and `workspaceFiles` providers (plus the temporary profile credential source) in the isolated headless profile. No fake service stubs are used; other missing services remain `inconclusive/env-service-missing` with a clear opt-in hint.
+- **Accurate activation diagnostics**: probe Loader snapshots now update only on stable live snapshots (active entries, no unloading fibers), and `missingServices` is evaluated from the pending entry's inject-aware context. Shutdown teardown no longer turns real base services into false missing services.
+- **Receipt and tooling sync**: receipt schema/validation/reporting include optional `environment`; CLI help, GitHub Action inputs, README/README.en, DETAIL and the receipt consumer contract document the new flags, diagnostics and verdict semantics. Added unit tests for diagnostics/policy/overlays and real-DSH integration tests for build-script policy and host-services activation.
+- **Verification**: 116 tests pass (102 unit + 14 real-DSH integration, including build-script policy and host-services activation); `pack:check` passes for 46 packed files; expanded Windows Desktop `0.3.0-rc.5` real-plugin matrix covers 28 cases across 16 plugins (12 npm community + 4 local workspace).
+
 ## 0.2.0 — 2026-12-25
 
 - **Receipt consumer contract**: added `docs/RECEIPT-CONSUMER-CONTRACT.md` defining the stable identity fields, `tarballSha512` vs cross-mode `filesSha256` semantics, `receiptDigest` integrity limits, advisory behavior and recommended review/listing/install consumption flows.

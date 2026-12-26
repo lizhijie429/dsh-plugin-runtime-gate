@@ -51,14 +51,21 @@ Receipts are sanitized before hashing: no absolute workspace/temp paths, environ
 
 `runner` records `{ name, version, profile: "headless", nodeVersion }` of the verifier itself.
 
-A receipt speaks only for this exact tuple. When DSH version, plugin version, platform, or architecture changes, prior evidence is stale for the new tuple.
+The optional top-level `environment` records the non-secret policy choices that shaped the observation:
+
+- `environment.pnpm`: `{ policySource: "isolated-default" | "cli", strictDepBuilds, allowBuilds }`
+- `environment.install`: `{ timeoutMs, preferOffline, offline, storeMode: "default" | "explicit" }`
+- `environment.hostServices`: `"none" | "web"`
+
+A receipt speaks only for this exact tuple and environment. In particular, `build-script-blocked` with `policySource: "isolated-default"` is an inconclusive environment-policy boundary, not evidence that the plugin is incompatible with a profile that configures pnpm differently. An explicit `cli` policy that still blocks installation is a failure.
+ When DSH version, plugin version, platform, or architecture changes, prior evidence is stale for the new tuple.
 
 ## 4. Outcome
 
 - `verdict`: `pass` | `fail` | `inconclusive`
 - `highestLevel`: `L0` | `L1` | `L2` | `L3` | `L4` | `L5`
 - `declared`: `{ range, peerRanges, admitted, source, exempted?, exemption? }` — the official installer's admission result is kept separate from observed runtime results.
-- `checks`: array of `{ id, level, status, code?, message?, evidence? }`.
+- `checks`: array of `{ id, level, status, code?, message?, evidence? }`. Install failures may include `evidence.diagnostics: { code?, excerpt?, source?, timedOut?, timeoutMs? }`, which is bounded and sanitized. Timeouts and recognized network error codes are reported as `inconclusive`; deterministic install errors such as `ERR_PNPM_FETCH_404` remain `fail`.
 - `observations`, `warnings`, `summary`: compact observation data and human-readable warnings.
 
 ### Review expectation evidence

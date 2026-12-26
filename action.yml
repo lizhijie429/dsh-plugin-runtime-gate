@@ -33,6 +33,38 @@ inputs:
     description: 'Grant DSH exact-version exemption inside the temporary profile only (true/false).'
     required: false
     default: 'false'
+  host-services:
+    description: 'Opt-in real DSH host service providers for desktop/web plugins: none or web (webServer, connection, workspaceFiles).'
+    required: false
+    default: 'none'
+  strict-dep-builds:
+    description: 'Optional pnpm strictDepBuilds value for the temporary profile (true/false; empty keeps the isolated default).'
+    required: false
+    default: ''
+  allow-build:
+    description: 'Package names whose build scripts pnpm may run in the temporary profile, one per line.'
+    required: false
+    default: ''
+  ignore-build:
+    description: 'Package names whose build scripts pnpm explicitly ignores in the temporary profile, one per line.'
+    required: false
+    default: ''
+  pnpm-store:
+    description: 'Explicit pnpm store directory reused for dependency installation.'
+    required: false
+    default: ''
+  prefer-offline:
+    description: 'Prefer cached pnpm metadata/content before using the registry (true/false).'
+    required: false
+    default: 'false'
+  offline:
+    description: 'Make pnpm installs offline-only and fail fast on cache misses (true/false).'
+    required: false
+    default: 'false'
+  install-timeout:
+    description: 'Timeout in seconds for dsh plugin add/remove operations (empty uses --timeout behavior).'
+    required: false
+    default: ''
   upgrade-from:
     description: 'Previous artifact (.tgz or directory) installed first for upgrade verification.'
     required: false
@@ -114,6 +146,14 @@ runs:
         INPUT_FULL: ${{ inputs.full }}
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_ALLOW_VERSION: ${{ inputs.allow-version }}
+        INPUT_HOST_SERVICES: ${{ inputs.host-services }}
+        INPUT_STRICT_DEP_BUILDS: ${{ inputs.strict-dep-builds }}
+        INPUT_ALLOW_BUILD: ${{ inputs.allow-build }}
+        INPUT_IGNORE_BUILD: ${{ inputs.ignore-build }}
+        INPUT_PNPM_STORE: ${{ inputs.pnpm-store }}
+        INPUT_PREFER_OFFLINE: ${{ inputs.prefer-offline }}
+        INPUT_OFFLINE: ${{ inputs.offline }}
+        INPUT_INSTALL_TIMEOUT: ${{ inputs.install-timeout }}
         INPUT_ADVISORY: ${{ inputs.advisory }}
         INPUT_UPGRADE_FROM: ${{ inputs.upgrade-from }}
         INPUT_EXPECT_TARBALL_SHA512: ${{ inputs.expect-tarball-sha512 }}
@@ -137,6 +177,22 @@ runs:
         if [ "$INPUT_FULL" = "true" ]; then args+=(--full); fi
         if [ -n "$INPUT_CONFIG" ]; then args+=(--config "$INPUT_CONFIG"); fi
         if [ "$INPUT_ALLOW_VERSION" = "true" ]; then args+=(--allow-version); fi
+        if [ -n "$INPUT_HOST_SERVICES" ] && [ "$INPUT_HOST_SERVICES" != "none" ]; then args+=(--host-services "$INPUT_HOST_SERVICES"); fi
+        if [ -n "$INPUT_STRICT_DEP_BUILDS" ]; then args+=(--strict-dep-builds "$INPUT_STRICT_DEP_BUILDS"); fi
+        while IFS= read -r line || [ -n "$line" ]; do
+          line="${line%$'\r'}"
+          [ -z "$line" ] && continue
+          args+=(--allow-build "$line")
+        done <<< "$INPUT_ALLOW_BUILD"
+        while IFS= read -r line || [ -n "$line" ]; do
+          line="${line%$'\r'}"
+          [ -z "$line" ] && continue
+          args+=(--ignore-build "$line")
+        done <<< "$INPUT_IGNORE_BUILD"
+        if [ -n "$INPUT_PNPM_STORE" ]; then args+=(--pnpm-store "$INPUT_PNPM_STORE"); fi
+        if [ "$INPUT_PREFER_OFFLINE" = "true" ]; then args+=(--prefer-offline); fi
+        if [ "$INPUT_OFFLINE" = "true" ]; then args+=(--offline); fi
+        if [ -n "$INPUT_INSTALL_TIMEOUT" ]; then args+=(--install-timeout "$INPUT_INSTALL_TIMEOUT"); fi
         if [ "$INPUT_ADVISORY" = "true" ]; then args+=(--advisory); fi
         if [ -n "$INPUT_UPGRADE_FROM" ]; then args+=(--from "$INPUT_UPGRADE_FROM"); fi
         if [ -n "$INPUT_EXPECT_TARBALL_SHA512" ]; then args+=(--expect-tarball-sha512 "$INPUT_EXPECT_TARBALL_SHA512"); fi

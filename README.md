@@ -103,7 +103,7 @@ npx dsh-plugin-runtime-gate verify ./my-plugin.tgz --expect-tarball-sha512 sha51
 npx dsh-plugin-runtime-gate verify ./my-plugin.tgz --expect-tarball-sha512 sha512-... --advisory --json --out runtime-gate-out
 ```
 
-常用选项：`--dsh <spec>` 指定运行时；`--full` 增加 L5 卸载检查；`--installed` 直接打包已安装目录；`--config <file>` 指定场景配置（tarball 自动发现包内配置，显式 `--config` 优先）；`--allow-version` 临时 exact-version 豁免；`--from <old>` 升级基线；`--with <path>` 伴生插件（可重复）；`--expect-tarball-sha512` / `--expect-files-sha256` / `--expect-git-head` 审核身份断言；`--out <dir>` 输出目录；`--json` 输出 JSON；`--register` 写入注册表；`--merge <path>` 合并已有收据（路径必须存在且最终至少含一份有效收据）；`--advisory` 对正常验证生成的 fail/inconclusive 收据/矩阵返回退出码 0（打包失败等 setup 错误仍为 2）。完整选项见 `--help`。
+常用选项：`--dsh <spec>` 指定运行时；`--full` 增加 L5 卸载检查；`--installed` 直接打包已安装目录；`--config <file>` 指定场景配置（tarball 自动发现包内配置，显式 `--config` 优先）；`--allow-version` 临时 exact-version 豁免；`--from <old>` 升级基线；`--with <path>` 伴生插件（可重复）；`--expect-tarball-sha512` / `--expect-files-sha256` / `--expect-git-head` 审核身份断言；`--out <dir>` 输出目录；`--json` 输出 JSON；`--register` 写入注册表；`--merge <path>` 合并已有收据（路径必须存在且最终至少含一份有效收据）；`--advisory` 对正常验证生成的 fail/inconclusive 收据/矩阵返回退出码 0（打包失败等 setup 错误仍为 2）。另可用 `--install-timeout <seconds>` 单独控制插件安装/移除命令超时；`--host-services <none|web>` 在临时 headless profile 中组合真实官方 `webServer` / `connection` / `workspaceFiles` 提供者；`--strict-dep-builds <true|false>`、`--allow-build <pkg>`、`--ignore-build <pkg>` 显式复现目标 profile 的 pnpm 构建策略；`--pnpm-store <dir>`、`--prefer-offline`、`--offline` 控制依赖安装缓存复用与离线行为。完整选项见 `--help`。
 
 ## 验证等级
 
@@ -115,6 +115,8 @@ npx dsh-plugin-runtime-gate verify ./my-plugin.tgz --expect-tarball-sha512 sha51
 | `L3` | 真实 headless loop 完成；11 个 agent/tool/fs/cwd Hook/观测点与 11 个稳定生命周期事件全部经过；内置 `write`/`edit` 与 `gate_probe` 往返成功；工作区无意外变更 |
 | `L4` | 作者声明的场景脚本与断言全部通过（tarball 包内配置自动加载） |
 | `L5` | `dsh plugin remove` 后 profile 不再引用目标，且仍可正常启动 |
+
+> 隔离默认 pnpm 策略阻止构建脚本时，`L1.install` 返回 `inconclusive/build-script-blocked`，并在 `evidence.diagnostics` 中保留 `ERR_PNPM_*` 等结构化错误码与脱敏摘录；只有显式传入 `--strict-dep-builds` / `--allow-build` / `--ignore-build` 后，才按所复现的 profile 策略判定。桌面/Web 插件缺少宿主服务时默认仍为 `inconclusive/env-service-missing`；`--host-services web` 可用真实官方提供者扩展覆盖，缺失服务列表来自运行期稳定 Loader 快照。
 
 ## L4 场景配置
 
@@ -171,7 +173,9 @@ npx dsh-plugin-runtime-gate verify ./my-plugin.tgz --expect-tarball-sha512 sha51
 - 使用 Mock LLM，不评估真实模型回答质量、真实网络工具或多模态行为。
 - 不执行前端 UI、slash command、child session 或可交互审批面板；纯客户端插件会得到 `inconclusive`。headless 固定 `--approval-policy never`，`approval/request` 等可选 Hook 仅在真实触发时观测，不进行交互式批准流程。
 - `--with` 的组合审计解析 DSH 0.3 的扁平 `- id:` 覆盖与 `- insert:` 补丁（含 group 子行，并兼容旧块式 `update`/`remove`）；对核心/外部行的覆盖只记 warning，不替代完整 profile 级冲突分析。
-- 不修改真实用户 profile；`--allow-version` 的 exact-version 豁免也只写入临时 `DSH_HOME` 并在收据中标记。
+- 不修改真实用户 profile；`--allow-version` 的 exact-version 豁免、pnpm 构建策略和 store/offline 设置也只作用于临时 `DSH_HOME` 并在收据 `environment` 中记录来源，不自动继承真实 profile 策略，也不自动允许构建脚本。
+- `--host-services web` 只组合真实官方 DSH 提供者（`webServer`、`connection`、`workspaceFiles`，并在临时 profile 内启用 credentials 源），不使用假 stub；它仍不等同于完整桌面 profile，其他桌面专属服务可能继续报告 `env-service-missing`。
+- 安装失败诊断只保留有限长度的错误码与脱敏摘录，不包含绝对路径、凭据或完整日志；需要原始 pnpm 日志时使用 `--keep-temp`。
 - 版本基线为 DSH `^0.3.0-rc.4`（已用真实 DSH 0.3.0-rc.4 与 0.3.0-rc.5 验证）；`0.2.2-rc.x` 会被明确拒绝，不宣称兼容。多运行时矩阵只覆盖本机已安装且满足基线的运行时。
 
 ## CI（GitHub Action）
@@ -180,14 +184,14 @@ npx dsh-plugin-runtime-gate verify ./my-plugin.tgz --expect-tarball-sha512 sha51
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: lizhijie429/dsh-plugin-runtime-gate@v0.2.0
+- uses: lizhijie429/dsh-plugin-runtime-gate@v0.2.1
   with:
     plugin-path: .
     full: 'true'
     out: runtime-gate-out
 ```
 
-可用输入还包括 `dsh-version`、`config`、`allow-version`、`upgrade-from`、`companions`（每行一个路径）、`expect-tarball-sha512`、`expect-files-sha256`、`expect-git-head`、`advisory`、`register`、`dsh-path` 与 `skip-dsh-install`。本仓库 Ubuntu CI 会用 DSH `0.3.0-rc.4` 与 `0.3.0-rc.5` 两个版本运行真实集成测试，发布门禁安装 DSH 后运行真实集成测试；Windows 仍运行单元测试与 `pack:check`。
+可用输入还包括 `dsh-version`、`config`、`allow-version`、`host-services`、`strict-dep-builds`、`allow-build` / `ignore-build`（每行一个包名）、`pnpm-store`、`prefer-offline`、`offline`、`install-timeout`、`upgrade-from`、`companions`（每行一个路径）、`expect-tarball-sha512`、`expect-files-sha256`、`expect-git-head`、`advisory`、`register`、`dsh-path` 与 `skip-dsh-install`。本仓库 Ubuntu CI 会用 DSH `0.3.0-rc.4` 与 `0.3.0-rc.5` 两个版本运行真实集成测试，发布门禁安装 DSH 后运行真实集成测试；Windows 仍运行单元测试与 `pack:check`。
 
 ## 兼容性与开发
 

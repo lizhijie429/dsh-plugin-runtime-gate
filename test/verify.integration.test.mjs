@@ -384,3 +384,70 @@ test('integration: swallowing fs/edit-intent is detected by the expanded fs chai
     fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
 })
+
+test('integration: isolated pnpm build policy is inconclusive and explicit policy reaches install', { timeout: 360000 }, async t => {
+  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  const sandbox = makeSandbox()
+  try {
+    const fixture = path.join(FIXTURES, 'build-script')
+    const defaultResult = await verifyPlugin({ input: fixture, runtime, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
+    const defaultReceipt = defaultResult.receipt
+    assert.equal(defaultReceipt.verdict, 'inconclusive')
+    assert.equal(defaultReceipt.environment.pnpm.policySource, 'isolated-default')
+    const blocked = defaultReceipt.checks.find(item => item.id === 'L1.install')
+    assert.equal(blocked.status, 'inconclusive')
+    assert.equal(blocked.code, 'build-script-blocked')
+    assert.equal(blocked.evidence.diagnostics.code, 'ERR_PNPM_IGNORED_BUILDS')
+    assert.match(blocked.message, /ERR_PNPM_IGNORED_BUILDS/)
+    assert.ok(defaultReceipt.warnings.some(item => /isolated default pnpm policy/.test(item)))
+    assertTempParentClean(sandbox)
+
+    const explicitResult = await verifyPlugin({
+      input: fixture, runtime, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000, full: true,
+      strictDepBuilds: false, ignoreBuild: ['dsh-gate-build-script'],
+    })
+    const explicitReceipt = explicitResult.receipt
+    assert.equal(explicitReceipt.environment.pnpm.policySource, 'cli')
+    assert.equal(explicitReceipt.environment.pnpm.strictDepBuilds, false)
+    assert.equal(explicitReceipt.environment.pnpm.allowBuilds['dsh-gate-build-script'], false)
+    assert.equal(explicitReceipt.checks.find(item => item.id === 'L1.install').status, 'pass')
+    assert.equal(explicitReceipt.verdict, 'pass', JSON.stringify(explicitReceipt.checks.filter(item => item.status === 'fail')))
+    assert.equal(explicitReceipt.highestLevel, 'L5')
+    assertTempParentClean(sandbox)
+  } finally {
+    fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('integration: host-services opt-in composes real providers and clears only true missing services', { timeout: 420000 }, async t => {
+  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  const sandbox = makeSandbox()
+  try {
+    const fixture = path.join(FIXTURES, 'host-services')
+    const defaultResult = await verifyPlugin({ input: fixture, runtime, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
+    const defaultReceipt = defaultResult.receipt
+    assert.equal(defaultReceipt.verdict, 'inconclusive')
+    assert.equal(defaultReceipt.environment.hostServices, 'none')
+    const activation = defaultReceipt.checks.find(item => item.id === 'L2.activate')
+    assert.equal(activation.status, 'inconclusive')
+    assert.equal(activation.code, 'env-service-missing')
+    const missing = activation.evidence.entries[0].missingServices
+    assert.deepEqual(missing, ['webServer', 'connection', 'workspaceFiles'])
+    assert.equal(missing.includes('workingDirectory'), false)
+    assert.equal(missing.includes('sandboxPolicy'), false)
+    assert.ok(defaultReceipt.warnings.some(item => /--host-services web/.test(item)))
+    assertTempParentClean(sandbox)
+
+    const webResult = await verifyPlugin({ input: fixture, runtime, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000, full: true, hostServices: 'web' })
+    const webReceipt = webResult.receipt
+    assert.equal(webReceipt.environment.hostServices, 'web')
+    assert.equal(webReceipt.checks.find(item => item.id === 'L2.activate').status, 'pass')
+    assert.equal(webReceipt.observations.targetEntries[0].state, 2)
+    assert.deepEqual(webReceipt.observations.targetEntries[0].missingServices, [])
+    assert.equal(webReceipt.verdict, 'pass', JSON.stringify(webReceipt.checks.filter(item => item.status === 'fail')))
+    assert.equal(webReceipt.highestLevel, 'L5')
+    assertTempParentClean(sandbox)
+  } finally {
+    fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})

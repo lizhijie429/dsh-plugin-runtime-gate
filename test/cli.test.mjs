@@ -73,6 +73,35 @@ test('cli: parses exemption, upgrade, companion and artifact expectation options
   for (const flag of ['--allow-version', '--from <path>', '--with <path>', '--expect-tarball-sha512', '--expect-files-sha256', '--expect-git-head', '--advisory']) assert.ok(help.includes(flag), 'help missing ' + flag)
 })
 
+test('cli: parses install environment options and validates values', async () => {
+  const parsed = parseArgs([
+    'verify', 'plugin.tgz', '--host-services', 'web', '--strict-dep-builds', 'false',
+    '--allow-build', 'pkg-a', '--allow-build=pkg-b', '--ignore-build', 'pkg-c',
+    '--pnpm-store', 'store-dir', '--prefer-offline', '--offline', '--install-timeout', '600',
+  ])
+  assert.equal(parsed.options['host-services'][0], 'web')
+  assert.equal(parsed.options['strict-dep-builds'][0], 'false')
+  assert.deepEqual(parsed.options['allow-build'], ['pkg-a', 'pkg-b'])
+  assert.deepEqual(parsed.options['ignore-build'], ['pkg-c'])
+  assert.deepEqual(parsed.options['pnpm-store'], ['store-dir'])
+  assert.equal(parsed.options['prefer-offline'], true)
+  assert.equal(parsed.options.offline, true)
+  assert.deepEqual(parsed.options['install-timeout'], ['600'])
+  const help = helpText()
+  for (const flag of ['--host-services <none|web>', '--strict-dep-builds <true|false>', '--allow-build <pkg>', '--ignore-build <pkg>', '--pnpm-store <dir>', '--prefer-offline', '--offline', '--install-timeout <seconds>']) {
+    assert.ok(help.includes(flag), 'help missing ' + flag)
+  }
+  const badHost = memoryIo()
+  assert.equal(await runCli(['verify', '--host-services', 'desktop'], { ...badHost }), 2)
+  assert.match(badHost.err(), /--host-services must be none or web/)
+  const badStrict = memoryIo()
+  assert.equal(await runCli(['verify', '--strict-dep-builds', 'maybe'], { ...badStrict }), 2)
+  assert.match(badStrict.err(), /--strict-dep-builds must be true or false/)
+  const badTimeout = memoryIo()
+  assert.equal(await runCli(['verify', '--install-timeout', '0'], { ...badTimeout }), 2)
+  assert.match(badTimeout.err(), /--install-timeout must be an integer/)
+})
+
 function writeFakeDsh(packageDir, version) {
   fs.mkdirSync(path.join(packageDir, 'lib'), { recursive: true })
   fs.writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', version }))

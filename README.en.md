@@ -113,6 +113,14 @@ Commands: `verify [plugin]`, `matrix [plugin]`, `runtime`, `help`.
 | `--ignore-scripts` | Pass `--ignore-scripts` to `npm pack` |
 | `--keep-temp` | Keep the temporary DSH home/workspaces and print their path |
 | `--timeout <seconds>` | Per-command / per-run timeout (default 180) |
+| `--install-timeout <seconds>` | Timeout for `dsh plugin add`/`remove` operations (default: `--timeout`) |
+| `--host-services <none\|web>` | Opt in to real official DSH host providers (`webServer`, `connection`, `workspaceFiles`) in the temporary headless profile |
+| `--strict-dep-builds <true\|false>` | Set pnpm `strictDepBuilds` in the temporary profile |
+| `--allow-build <pkg>` | Let pnpm run this package's build script in the temporary profile (repeatable) |
+| `--ignore-build <pkg>` | Explicitly ignore this package's build script in the temporary profile (repeatable) |
+| `--pnpm-store <dir>` | Reuse an explicit pnpm store directory for dependency installation |
+| `--prefer-offline` | Prefer cached pnpm metadata/content before using the registry |
+| `--offline` | Make pnpm installs offline-only and fail fast on cache misses |
 | `--register` | Upsert the receipt into `$DSH_HOME/runtime-gate/registry.json` |
 | `--state-dir <dir>` | Override registry state directory |
 | `--keep-history <n>` | Maximum registry receipts (default 50) |
@@ -138,7 +146,9 @@ Explicit `--dsh` wins, then `DSH_RUNTIME_PATH` / `DSH_INSTALL_DIR`, otherwise au
 
 Verdict: any `fail` → `fail`; else any `inconclusive` → `inconclusive`; else `pass`. `highestLevel` only advances sequentially: a failed L2 does not claim L3 loop success, and failed L3 does not claim L4/L5.
 
-Activation classification: no entry + client-only manifest → `inconclusive/client-only-not-covered`; waiting for missing services → `inconclusive/env-service-missing`; disabled/failed state → `fail/entry-inactive`; no entry → `fail/entry-missing`.
+Activation classification: no entry + client-only manifest → `inconclusive/client-only-not-covered`; waiting for missing services → `inconclusive/env-service-missing`; disabled/failed state → `fail/entry-inactive`; no entry → `fail/entry-missing`. Missing services are computed from a live, stable Loader snapshot (not shutdown teardown); `--host-services web` composes the real official `webServer`, `connection` and `workspaceFiles` providers plus the temporary profile's credential source so desktop/web-style host plugins can activate without fake stubs.
+
+A build-script rejection under the isolated default pnpm policy is reported as `inconclusive/build-script-blocked` with structured `evidence.diagnostics` (for example `ERR_PNPM_IGNORED_BUILDS`). Pass `--strict-dep-builds`, `--allow-build` or `--ignore-build` to reproduce a specific profile policy; an explicit policy that still blocks installation remains a failure.
 
 ## L4 scenario configuration
 
@@ -177,7 +187,7 @@ Place `dsh-plugin-runtime-gate.config.json` at the plugin root (or pass `--confi
 
 ## Receipts, registry and matrix
 
-A receipt (`schema/receipt.v1.schema.json`, kind `dsh-plugin-runtime-gate/receipt`) contains runner, subject (`enginesDsh`, `tarballSha512`, `filesSha256`, `fileCount`, kinds, optional `sourceGit` and `upgradeFrom`), runtime tuple, declared range/admission/exemption (`exempted`, `exemption: 'temp-exact-version'`), verdict, highest level, checks, compact observations (including optional `companions` and `composition`), warnings and `receiptDigest`. `receiptDigest` is an integrity digest, not a signature; npm provenance is verified on the registry side. `filesSha256` is deterministic over sorted relative paths/content hashes; `tarballSha512` is SRI over the exact installed tarball bytes; `receiptDigest` is SHA-256 over canonicalized receipt content excluding itself. When expectations are supplied, `L0.expectations.evidence` records `expected`, `actual`, `mismatches` and `matched`. Diagnostics redact Windows, UNC and common POSIX absolute paths, and checks/evidence/observations/warnings are recursively sanitized before the digest is computed; receipts contain no absolute paths, environment values or full system prompts. See [`docs/RECEIPT-CONSUMER-CONTRACT.md`](https://github.com/lizhijie429/dsh-plugin-runtime-gate/blob/main/docs/RECEIPT-CONSUMER-CONTRACT.md) for stable consumer semantics.
+A receipt (`schema/receipt.v1.schema.json`, kind `dsh-plugin-runtime-gate/receipt`) contains runner, optional `environment` (`pnpm.policySource/strictDepBuilds/allowBuilds`, install timeout/offline/store mode, `hostServices`), subject (`enginesDsh`, `tarballSha512`, `filesSha256`, `fileCount`, kinds, optional `sourceGit` and `upgradeFrom`), runtime tuple, declared range/admission/exemption (`exempted`, `exemption: 'temp-exact-version'`), verdict, highest level, checks, compact observations (including optional `companions` and `composition`), warnings and `receiptDigest`. `receiptDigest` is an integrity digest, not a signature; npm provenance is verified on the registry side. `filesSha256` is deterministic over sorted relative paths/content hashes; `tarballSha512` is SRI over the exact installed tarball bytes; `receiptDigest` is SHA-256 over canonicalized receipt content excluding itself. When expectations are supplied, `L0.expectations.evidence` records `expected`, `actual`, `mismatches` and `matched`. Diagnostics redact Windows, UNC and common POSIX absolute paths, and checks/evidence/observations/warnings are recursively sanitized before the digest is computed; receipts contain no absolute paths, environment values or full system prompts. See [`docs/RECEIPT-CONSUMER-CONTRACT.md`](https://github.com/lizhijie429/dsh-plugin-runtime-gate/blob/main/docs/RECEIPT-CONSUMER-CONTRACT.md) for stable consumer semantics.
 
 Local registry: `$DSH_HOME/runtime-gate/registry.json` (`schemaVersion: 1`, `receipts` deduped by plugin artifact + runtime tuple + runner version, newest `keepHistory`). Corrupt files are ignored with warnings.
 
@@ -239,7 +249,9 @@ The bundle inserts row `runtime-gate` (`dsh-plugin-runtime-gate`). The plugin pa
 - L4 scenarios cover only what the author declares; tool-call inputs are subset-matched and workspace globs are permissive by declaration. `activationWorkspaceChanges` relaxes the generic activation check; broad wildcard-only globs produce warnings.
 - `--with` composition auditing reads the DSH 0.3 flat patch format (top-level `- id:` overrides and `- insert:` row lists, including nested `group: true` rows) while still accepting legacy block-form `update`/`remove`. It fails duplicate insert ids and cross-plugin overrides inside the verified group, records external/core overrides as warnings, and does not replace a full profile-wide conflict scanner.
 - Receipts are hash-bound integrity evidence, not signed attestations or an audit ledger; npm provenance and commit/review identity must be checked externally (use `--expect-*` in CI).
-- Environment-specific build policies or transient Windows `EPERM` spawns may fail a run; plugin add/remove is retried once on transient `EPERM/EBUSY/EAGAIN/ETXTBSY`. `build-script-blocked` is reported, not auto-authorized in v0.1.
+- The isolated temporary profile does not inherit a real profile's pnpm build policy, store configuration or `prefer-offline` setting. Build scripts are never auto-authorized; reproduce a target policy explicitly with `--strict-dep-builds`, `--allow-build` and `--ignore-build`, and reuse caches explicitly with `--pnpm-store` / `--prefer-offline` / `--offline`. Plugin add/remove is retried once on transient `EPERM/EBUSY/EAGAIN/ETXTBSY`.
+- `--host-services web` widens coverage with real official DSH providers only; it is not a full desktop profile and does not use fake service stubs. Other desktop-only services may still end in `inconclusive/env-service-missing`.
+- Install failure receipts retain only a bounded, path/token-redacted error code and excerpt; use `--keep-temp` to inspect full DSH/pnpm logs. `ERR_PNPM_FETCH_404` and other deterministic install errors remain failures, while timeouts, recognized network codes and explicit offline cache misses (`ERR_PNPM_NO_OFFLINE_*`) are reported as inconclusive environment failures.
 
 ## Development
 
@@ -258,14 +270,14 @@ Root `action.yml` is a composite action. It installs DSH (default `0.3.0-rc.5`) 
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: lizhijie429/dsh-plugin-runtime-gate@v0.2.0
+- uses: lizhijie429/dsh-plugin-runtime-gate@v0.2.1
   with:
     plugin-path: .
     full: 'true'
     out: runtime-gate-out
 ```
 
-Other inputs: `dsh-version`, `node-version`, `config`, `allow-version`, `advisory`, `upgrade-from`, `companions` (one path per line), `expect-tarball-sha512`, `expect-files-sha256`, `expect-git-head`, `register`, `dsh-path`, `skip-dsh-install`. Use `dsh-path`/`skip-dsh-install` when the caller pre-installs a runtime; pass `companions` for `--with` runs.
+Other inputs: `dsh-version`, `node-version`, `config`, `allow-version`, `host-services`, `strict-dep-builds`, `allow-build` / `ignore-build` (one package name per line), `pnpm-store`, `prefer-offline`, `offline`, `install-timeout`, `advisory`, `upgrade-from`, `companions` (one path per line), `expect-tarball-sha512`, `expect-files-sha256`, `expect-git-head`, `register`, `dsh-path`, `skip-dsh-install`. Use `dsh-path`/`skip-dsh-install` when the caller pre-installs a runtime; pass `companions` for `--with` runs.
 
 ## Release and CI (maintainers)
 
@@ -292,8 +304,8 @@ cd dsh-plugin-runtime-gate
 # 1. Sync version, CHANGELOG and docs; start from a clean working tree
 npm run verify                                     # with a local DSH this also covers L1-L5 integration tests + pack:check
 git add .
-git commit -m "release: v0.2.0"
-git tag v0.2.0                                      # must equal package.json version (without the leading v)
+git commit -m "release: v0.2.1"
+git tag v0.2.1                                      # must equal package.json version (without the leading v)
 git push origin main --tags                         # triggers publish.yml
 ```
 
