@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1 — 2026-12-27
+
+- **设置页布局修复**：`autoVerify` 下拉框与 `runtimePath` 文本输入不再使用宽行布局，全部设置项改回与标签同行的右对齐控件，与开关、数字输入框保持同一对齐线。新增客户端回归断言，覆盖下拉行与路径输入行不是宽行，并保留 `.rg-control` 对齐包装。
+- **验证**：126 tests pass（107 unit + 19 real-DSH integration against Desktop `0.4.0-rc.1`, 0 skipped）；`pack:check` passes for 46 packed files。
+
 ## 0.4.0 — 2026-12-27
 
 - **Bundle Settings tab entry**: the settings page now registers `plugins.bundle.config` keyed by package name `dsh-plugin-runtime-gate` instead of `plugins.row.config` (key `dsh-plugin-runtime-gate#runtime-gate`), so it renders directly in the installed bundle's **Settings** tab on the Plugins page. The page reuses `RuntimeGatePage` with `showHeader: false` (no duplicate hero), keeps `ctx.configForms.whileServed(['runtime-gate'], ...)` and the captured `form` (the keyed owner does not pass `form`), and drops the row-only `RowConfigPage`/`view: 'summary'` logic. The optional `settings.section` (order 90) and `settings.section.icon` entries controlled by `showInSettings` are unchanged; no `plugins.bundle.settings` or `plugins.item` entries are registered.

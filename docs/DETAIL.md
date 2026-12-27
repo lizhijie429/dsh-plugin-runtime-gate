@@ -1,6 +1,6 @@
 # dsh-plugin-runtime-gate — 实现细节
 
-本文描述 `0.4.0` 的架构、验证管线、隔离边界与测试策略。面向使用者的说明见根目录 `README.md` / `README.en.md`。
+本文描述 `0.4.1` 的架构、验证管线、隔离边界与测试策略。面向使用者的说明见根目录 `README.md` / `README.en.md`。
 
 ## 1. 总览
 
@@ -142,7 +142,7 @@
 - 在 `ctx.configForms.whileServed(['runtime-gate'], ...)` 内取 `ctx.configForms.get('runtime-gate')`，始终注册 `plugins.bundle.config`（key `dsh-plugin-runtime-gate`，locale NS）；该 keyed slot 不向组件传 `form`，因此把取到的 `form` 传给页面，并以 `showHeader: false` 渲染（插件包详情页已画标题）；订阅配置快照，仅当 `showInSettings === true`（默认 `false`）时通过 `ctx.slots.inject` 注册 `settings.section`（id `runtime-gate`，order 90，label `t('label')`）与 `settings.section.icon`（同 id，16px 单色 outline），配置变化时自动增删；缺少 `configForms` 时只注册字典；
 - 配置状态：订阅 `form.getSnapshot()` 的 `status/value/writable/revision`；`edit` 草稿通过 `adoptDraft` 在快照刷新时保留未保存修改；保存只提交变化字段的 `{op:'set', path:[key], value}`，恢复默认提交 6 个 `{op:'unset', path:[key]}`，均带 snapshot revision；`mutate` 返回 false 视为冲突并保留草稿；
 - 状态板状态：`board`、`boardError`、`boardBusy`、`actionBusy`、`toast`；`running` 存在时每 1.5 秒静默轮询；`verify`/`cancel`/复制命令；API 不可用只降级状态区，不影响配置表单；
-- 页面视觉：1080px 最大宽度、hero + 即时生效 badge、token-only 卡片/表格/按钮、fixed 视口夹取提示气泡、右下角 overlay toast；
+- 页面视觉：1080px 最大宽度、hero + 即时生效 badge、token-only 卡片/表格/按钮、fixed 视口夹取提示气泡、右下角 overlay toast；设置项（开关、下拉、数字与文本）均保持标签左对齐、控件右对齐的单行布局；
 - 纯 helper 与 `CSS`/`SECTION_ICON` 挂在 `exports.__settings` 供 Node 测试直接加载验证。
 
 ## 9. 测试策略

@@ -270,7 +270,7 @@ Root `action.yml` is a composite action. It installs DSH (default `0.4.0-rc.1`, 
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: lizhijie429/dsh-plugin-runtime-gate@v0.4.0
+- uses: lizhijie429/dsh-plugin-runtime-gate@v0.4.1
   with:
     plugin-path: .
     full: 'true'
@@ -304,8 +304,8 @@ cd dsh-plugin-runtime-gate
 # 1. Sync version, CHANGELOG and docs; start from a clean working tree
 npm run verify                                     # with a local DSH this also covers L1-L5 integration tests + pack:check
 git add .
-git commit -m "release: v0.4.0"
-git tag v0.4.0                                      # must equal package.json version (without the leading v)
+git commit -m "release: v0.4.1"
+git tag v0.4.1                                      # must equal package.json version (without the leading v)
 git push origin main --tags                         # triggers publish.yml
 ```
 
