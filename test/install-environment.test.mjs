@@ -110,6 +110,8 @@ test('host services: overlay composes real official providers only when opted in
   try {
     const none = writeOverlays(dir, { targetName: 'demo', plainTarget: true, hostServices: 'none' })
     assert.equal(none.hostServicesPath, undefined)
+    const mainYaml = fs.readFileSync(none.mainPath, 'utf8')
+    assert.ok(mainYaml.indexOf('id: runtime-gate-target') < mainYaml.indexOf('id: runtime-gate-probe'), 'the probe must activate last so tail sentinels follow target listeners')
     const web = writeOverlays(dir, { targetName: 'demo', plainTarget: true, hostServices: 'web' })
     assert.equal(typeof web.hostServicesPath, 'string')
     const yaml = fs.readFileSync(web.hostServicesPath, 'utf8')

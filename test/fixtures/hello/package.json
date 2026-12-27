@@ -9,8 +9,8 @@
     "dsh-plugin-runtime-gate.config.json"
   ],
   "engines": {
-    "dsh": "^0.3.0-rc.4",
-    "node": ">=24.9"
+    "dsh": "^0.3.0-rc.4 || ^0.4.0-rc.1",
+    "node": "^24.22.3 || >=26.13.1"
   },
   "dsh": {
     "bundle": {

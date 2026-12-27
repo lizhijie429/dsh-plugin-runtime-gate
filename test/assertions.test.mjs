@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  FS_HOOKS, GENERIC_FS_PROBE_FILE, GENERIC_PROBE_FILE, GENERIC_PROBE_MARKER, MODEL_HOOKS, REQUIRED_HOOKS, REQUIRED_LIFECYCLE_HOOKS, TOOL_HOOKS,
+  FS_HOOKS, GENERIC_FS_PROBE_FILE, GENERIC_PROBE_FILE, GENERIC_PROBE_MARKER, MODEL_HOOKS, REQUIRED_HOOKS, REQUIRED_LIFECYCLE_HOOKS, TOOL_HOOKS, WATERFALL_HOOKS,
   diffSnapshots, evaluateGenericGate, evaluateActivation, evaluateScenario, evaluateUninstall,
   matchWorkspacePattern, parseHeadlessEvents, snapshotDirectory, summarizeRunEvents, targetEntries,
 } from '../lib/assertions.mjs'
@@ -13,9 +13,16 @@ function fullHooks() {
   return Object.fromEntries([...REQUIRED_HOOKS, ...REQUIRED_LIFECYCLE_HOOKS].map(hook => [hook, 1]))
 }
 
+function fullEntries() {
+  return Object.fromEntries(WATERFALL_HOOKS.map(hook => [hook, 1]))
+}
+
 function makeObs(overrides = {}) {
   return {
     hooks: fullHooks(),
+    hookEntries: fullEntries(),
+    chainTracking: true,
+    chainViolations: [],
     hookOrder: [...REQUIRED_HOOKS, ...REQUIRED_LIFECYCLE_HOOKS],
     probeCalls: [{ marker: GENERIC_PROBE_MARKER, filename: GENERIC_PROBE_FILE, callId: 'c1' }],
     toolResults: [{ name: 'gate_probe', callId: 'c1', isError: false }],
@@ -131,6 +138,43 @@ test('assertions: generic gate reports swallowed next, missing probe, probe erro
 
   const noMarker = makeRun({ workspaceChanges: [] })
   assert.equal(evaluateGenericGate({ run: noMarker, observations: makeObs(), manifest, targetName: 'demo-plugin' }).find(item => item.id === 'L3.workspace').code, 'probe-marker-missing')
+})
+
+test('assertions: waterfall entry and tail sentinels must both arrive and balance', () => {
+  const missingEntry = fullEntries()
+  delete missingEntry['tools/pre-execute']
+  const noEntry = evaluateGenericGate({ run: makeRun(), observations: makeObs({ hookEntries: missingEntry }), manifest, targetName: 'demo-plugin' }).find(item => item.id === 'L3.hook-chain')
+  assert.equal(noEntry.status, 'fail')
+  assert.equal(noEntry.code, 'hook-chain-broken')
+  assert.match(noEntry.message, /tools\/pre-execute/)
+  assert.ok(noEntry.evidence.missing.includes('tools/pre-execute'))
+
+  const swallowed = fullEntries()
+  swallowed['fs/edit-intent'] = 2
+  const unbalanced = evaluateGenericGate({ run: makeRun(), observations: makeObs({ hookEntries: swallowed }), manifest, targetName: 'demo-plugin' }).find(item => item.id === 'L3.hook-chain')
+  assert.equal(unbalanced.status, 'fail')
+  assert.ok(unbalanced.evidence.unbalanced.includes('fs/edit-intent'), 'entry count above tail count means a listener swallowed next()')
+
+  const late = evaluateGenericGate({
+    run: makeRun(),
+    observations: makeObs({ chainViolations: [{ event: 'tools/pre-execute', phase: 'dispatch', after: 1, rehung: true }] }),
+    manifest,
+    targetName: 'demo-plugin',
+  }).find(item => item.id === 'L3.hook-chain')
+  assert.equal(late.status, 'fail', 'a listener appended after the tail must fail even when counts still balance')
+  assert.equal(late.code, 'hook-chain-broken')
+  assert.match(late.message, /registered after the tail sentinel/)
+  assert.deepEqual(late.evidence.violations.map(item => item.event), ['tools/pre-execute'])
+
+  const noIntrospection = evaluateGenericGate({
+    run: makeRun(),
+    observations: makeObs({ chainTracking: false }),
+    manifest,
+    targetName: 'demo-plugin',
+  }).find(item => item.id === 'L3.hook-chain')
+  assert.equal(noIntrospection.status, 'fail')
+  assert.equal(noIntrospection.evidence.trackingUnavailable, true)
+  assert.match(noIntrospection.message, /introspection was unavailable/)
 })
 
 test('assertions: generic gate reports missing fs hook, missing lifecycle event and fs tool failure', () => {

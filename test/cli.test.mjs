@@ -60,6 +60,24 @@ test('cli: runtime resolution errors exit 2 and --json emits an error object', a
   assert.match(io.err(), /runtime-unavailable/)
 })
 
+test('cli: runtime command accepts an explicit DSH 0.4.0-rc.1 package', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'runtime-gate-cli-runtime04-'))
+  try {
+    const pkg = path.join(root, 'dsh-0.4')
+    fs.mkdirSync(path.join(pkg, 'lib'), { recursive: true })
+    fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.4.0-rc.1' }))
+    fs.writeFileSync(path.join(pkg, 'lib', 'bin.js'), "process.stdout.write('0.4.0-rc.1\\n')\n")
+    const io = memoryIo()
+    const code = await runCli(['runtime', '--dsh', pkg, '--json'], { ...io, cwd: root, env: process.env })
+    assert.equal(code, 0, io.err())
+    const payload = JSON.parse(io.out())
+    assert.equal(payload.version, '0.4.0-rc.1')
+    assert.equal(payload.supported, true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
 test('cli: parses exemption, upgrade, companion and artifact expectation options', () => {
   const parsed = parseArgs(['verify', 'plugin.tgz', '--allow-version', '--from', 'old.tgz', '--with', 'one.tgz', '--with=two.tgz', '--expect-tarball-sha512', 'sha512-abc', '--expect-files-sha256', 'sha256:def', '--expect-git-head', '0123456789abcdef'])
   assert.equal(parsed.options['allow-version'], true)

@@ -1,0 +1,200 @@
+{
+  "format": 1,
+  "title": {
+    "en": "DSH Runtime Gate",
+    "zh": "运行时门禁"
+  },
+  "description": {
+    "en": "Community plugin index for dsh-plugin-runtime-gate. Every listed version is published on npm.",
+    "zh": "dsh-plugin-runtime-gate 的社区插件索引；列出的每个版本都已发布到 npm。"
+  },
+  "metadata": {
+    "categories": {
+      "dev": {
+        "title": {
+          "en": "Development",
+          "zh": "开发工具"
+        }
+      }
+    },
+    "labels": {
+      "verification": {
+        "title": {
+          "en": "Verification",
+          "zh": "验证"
+        }
+      },
+      "compatibility": {
+        "title": {
+          "en": "Compatibility",
+          "zh": "兼容性"
+        }
+      },
+      "ci": {
+        "title": {
+          "en": "CI",
+          "zh": "持续集成"
+        }
+      },
+      "settings": {
+        "title": {
+          "en": "Settings UI",
+          "zh": "设置界面"
+        }
+      }
+    },
+    "sortKeys": {
+      "github_stars": {
+        "title": {
+          "en": "GitHub stars",
+          "zh": "GitHub 星标"
+        },
+        "order": "desc"
+      },
+      "npm_weekly_downloads": {
+        "title": {
+          "en": "npm weekly downloads",
+          "zh": "npm 周下载量"
+        },
+        "order": "desc"
+      }
+    }
+  },
+  "plugins": [
+    {
+      "name": "dsh-plugin-runtime-gate",
+      "title": {
+        "en": "Runtime Gate",
+        "zh": "运行时门禁"
+      },
+      "description": {
+        "en": "Verifies DSH plugins in an isolated headless profile with a loopback mock LLM: observes agent, tool and filesystem hooks plus lifecycle events, runs L4 scenarios, checks clean uninstall at L5, emits hash-bound receipts and a compatibility matrix, and provides a graphical settings board.",
+        "zh": "在隔离的 headless profile 中用回环 Mock LLM 验证 DSH 插件：观测 agent、工具与文件系统 Hook 及生命周期事件，支持 L4 场景、L5 卸载检查、哈希绑定收据与兼容性矩阵，并提供图形化设置状态板。"
+      },
+      "icon": "icons/runtime-gate.svg",
+      "author": "lizhijie429",
+      "homepage": "https://github.com/lizhijie429/dsh-plugin-runtime-gate#readme",
+      "repository": {
+        "url": "https://github.com/lizhijie429/dsh-plugin-runtime-gate"
+      },
+      "metadata": {
+        "keywords": [
+          "dsh",
+          "dsh-plugin",
+          "dsh-bundle",
+          "deepseek-harness",
+          "runtime",
+          "verification",
+          "compatibility",
+          "matrix",
+          "mock-llm",
+          "ci",
+          "gate"
+        ],
+        "category": "dev",
+        "labels": [
+          "verification",
+          "compatibility",
+          "ci",
+          "settings"
+        ],
+        "sortKeys": {
+          "npm_weekly_downloads": 1975,
+          "github_stars": 0
+        }
+      },
+      "versions": [
+        {
+          "version": "0.2.1",
+          "publishTimestamp": 1798262050,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.4"
+          }
+        },
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1798211902,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.4"
+          }
+        },
+        {
+          "version": "0.1.6",
+          "publishTimestamp": 1798178000,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.5"
+          }
+        },
+        {
+          "version": "0.1.5",
+          "publishTimestamp": 1798160459,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.5"
+          }
+        },
+        {
+          "version": "0.1.4",
+          "publishTimestamp": 1798086750,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.5"
+          }
+        },
+        {
+          "version": "0.1.3",
+          "publishTimestamp": 1798047132,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.5"
+          }
+        },
+        {
+          "version": "0.1.2",
+          "publishTimestamp": 1798037297,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.4"
+          }
+        },
+        {
+          "version": "0.1.1",
+          "publishTimestamp": 1798033857,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.4"
+          }
+        },
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1798032416,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.4"
+          }
+        }
+      ]
+    }
+  ]
+}

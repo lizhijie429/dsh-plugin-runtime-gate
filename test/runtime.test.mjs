@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { compareSemver, describeRuntime, describeRuntimePath, isSupportedDshVersion, parseSemver, parseVersionFromText, resolveRuntime } from '../lib/runtime.mjs'
+import { SUPPORTED_DSH_RANGE, compareSemver, describeRuntime, describeRuntimePath, isSupportedDshVersion, parseSemver, parseVersionFromText, resolveRuntime, satisfiesSemverRange } from '../lib/runtime.mjs'
 
 function writeFakeDsh(packageDir, version) {
   fs.mkdirSync(path.join(packageDir, 'lib'), { recursive: true })
@@ -11,7 +11,7 @@ function writeFakeDsh(packageDir, version) {
   fs.writeFileSync(path.join(packageDir, 'lib', 'bin.js'), 'process.stdout.write(' + JSON.stringify(version + '\n') + ')\n')
 }
 
-test('runtime: semver parsing and ^0.3.0-rc.4 baseline', () => {
+test('runtime: semver parsing and declared ^0.3.0-rc.4 || ^0.4.0-rc.1 baseline', () => {
   assert.deepEqual(parseSemver('0.3.0-rc.5'), { major: 0, minor: 3, patch: 0, pre: ['rc', 5] })
   assert.equal(parseSemver('not-a-version'), undefined)
   assert.ok(compareSemver('0.3.0', '0.3.0-rc.5') > 0)
@@ -19,8 +19,11 @@ test('runtime: semver parsing and ^0.3.0-rc.4 baseline', () => {
   assert.ok(compareSemver('0.3.0-rc.3', '0.3.0-rc.5') < 0)
   assert.equal(parseVersionFromText('dsh 0.3.0-rc.5\n'), '0.3.0-rc.5')
   assert.equal(parseVersionFromText('prefix 0.3.1 text'), '0.3.1')
-  for (const version of ['0.3.0-rc.4', '0.3.0-rc.5', '0.3.0', '0.3.1-alpha.0', '0.3.9']) assert.equal(isSupportedDshVersion(version), true, version)
-  for (const version of ['0.2.2-rc.5', '0.3.0-rc.3', '0.3.0-beta.9', '0.3.0-0', '0.4.0', '1.0.0', 'garbage', '']) assert.equal(isSupportedDshVersion(version), false, version)
+  assert.equal(SUPPORTED_DSH_RANGE, '^0.3.0-rc.4 || ^0.4.0-rc.1')
+  for (const version of ['0.3.0-rc.4', '0.3.0-rc.5', '0.3.0', '0.3.1-alpha.0', '0.3.9', '0.4.0-rc.1', '0.4.0-rc.2', '0.4.0', '0.4.1-alpha.0', '0.4.9']) assert.equal(isSupportedDshVersion(version), true, version)
+  for (const version of ['0.2.2-rc.5', '0.3.0-rc.3', '0.3.0-beta.9', '0.3.0-0', '0.4.0-alpha.1', '0.4.0-rc.0', '0.5.0-alpha.0', '0.5.0', '1.0.0', 'garbage', '']) assert.equal(isSupportedDshVersion(version), false, version)
+  assert.equal(satisfiesSemverRange('0.4.0-rc.1', '>=0.3.0-rc.4 <0.5.0-0'), true)
+  assert.equal(satisfiesSemverRange('0.5.0', '>=0.3.0-rc.4 <0.5.0-0'), false)
 })
 
 test('runtime: resolves npm package dir, package.json and bin.js paths', async () => {
@@ -40,6 +43,10 @@ test('runtime: resolves npm package dir, package.json and bin.js paths', async (
     const description = describeRuntime(byDir)
     assert.equal(description.supported, true)
     assert.equal(description.version, '0.3.0-rc.5')
+    writeFakeDsh(pkg, '0.4.0-rc.1')
+    const dsh04 = await resolveRuntime({ dsh: pkg, cwd: root, env })
+    assert.equal(dsh04.version, '0.4.0-rc.1')
+    assert.equal(describeRuntime(dsh04).supported, true)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
@@ -57,12 +64,48 @@ test('runtime: rejects unsupported explicit runtime and accepts version matching
     writeFakeDsh(pkg, '0.3.0-rc.4')
     const rc4 = await resolveRuntime({ dsh: pkg, cwd: project, env })
     assert.equal(rc4.version, '0.3.0-rc.4')
+    writeFakeDsh(pkg, '0.4.0-rc.1')
+    const rc04 = await resolveRuntime({ dsh: '0.4.0-rc.1', cwd: project, pluginDir: project, env })
+    assert.equal(rc04.version, '0.4.0-rc.1')
     writeFakeDsh(pkg, '0.2.2-rc.5')
     await assert.rejects(() => resolveRuntime({ dsh: pkg, cwd: project, env }), error => error.code === 'runtime-unsupported')
     await assert.rejects(() => resolveRuntime({ dsh: '0.2.2-rc.5', cwd: project, pluginDir: project, env }), error => error.code === 'runtime-unsupported')
     await assert.rejects(() => resolveRuntime({ dsh: '9.9.9', cwd: project, pluginDir: project, env }), error => error.code === 'runtime-unavailable')
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('runtime: separates missing candidates from candidates whose --version probe fails', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'runtime-gate-runtime-broken-'))
+  try {
+    const project = path.join(root, 'project')
+    const pkg = path.join(project, 'node_modules', '@deepseek-ai', 'dsh')
+    writeFakeDsh(pkg, '0.4.0-rc.1')
+    fs.writeFileSync(path.join(pkg, 'lib', 'bin.js'), 'process.exit(3)\n')
+    const env = { PATH: '', SystemRoot: process.env.SystemRoot }
+    await assert.rejects(
+      () => resolveRuntime({ dsh: pkg, cwd: project, env }),
+      error => error.code === 'runtime-probe-failed',
+    )
+    await assert.rejects(
+      () => resolveRuntime({ cwd: project, pluginDir: project, env }),
+      error => error.code === 'runtime-probe-failed',
+      'a found but unexecutable candidate must not be reported as no runtime found',
+    )
+    await assert.rejects(
+      () => resolveRuntime({ dsh: '0.4.0-rc.1', cwd: project, pluginDir: project, env }),
+      error => error.code === 'runtime-probe-failed',
+    )
+    const empty = path.join(root, 'empty')
+    fs.mkdirSync(empty, { recursive: true })
+    await assert.rejects(
+      () => resolveRuntime({ cwd: empty, pluginDir: empty, env }),
+      error => error.code === 'runtime-unavailable',
+      'no candidates at all remains runtime-unavailable',
+    )
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
 })
 
@@ -110,6 +153,12 @@ test('runtime: classifies DeepSeek Harness desktop exe and resources/runtime shi
     const desktopFromDirAsar = describeRuntimePath(exe2)
     assert.equal(desktopFromDirAsar.kind, 'desktop')
     assert.equal(desktopFromDirAsar.env.ELECTRON_RUN_AS_NODE, '1')
+    // Plain Node cannot stat a path inside app.asar, but the path still locates
+    // the sibling executable and is accepted without extracting the archive.
+    const asarChild = path.join(install2, 'resources', 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh')
+    const fromAsarChild = describeRuntimePath(asarChild)
+    assert.equal(fromAsarChild.kind, 'desktop')
+    assert.equal(fromAsarChild.command, exe2)
 
     // A desktop candidate needs the executable itself, not only resources/app.asar.
     const missingExe = path.join(root, 'Missing Exe')
@@ -119,4 +168,3 @@ test('runtime: classifies DeepSeek Harness desktop exe and resources/runtime shi
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
-

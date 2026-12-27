@@ -1,6 +1,7 @@
 /**
- * Real-runtime integration tests. They auto-skip when no supported DSH ^0.3.0-rc.4 runtime
- * is installed. Each run uses an isolated DSH_HOME under os.tmpdir() and never
+ * Real-runtime integration tests. They auto-skip only when no DSH runtime is
+ * installed; a runtime that is found but unsupported fails instead of skipping.
+ * Supported range: ^0.3.0-rc.4 || ^0.4.0-rc.1. Each run uses an isolated DSH_HOME under os.tmpdir() and never
  * mutates the user's DSH home/profile.
  */
 import test from 'node:test'
@@ -21,11 +22,26 @@ const FIXTURES = path.join(import.meta.dirname, 'fixtures')
 
 let runtime
 let skipReason = false
+let runtimeFailure
 try {
   runtime = await resolveRuntime({ cwd: ROOT, pluginDir: ROOT, env: process.env })
-  if (runtime.version !== '0.3.0-rc.4' && !/^0\.3\./.test(runtime.version)) { skipReason = 'found unsupported DSH ' + runtime.version; runtime = undefined }
 } catch (error) {
-  skipReason = error instanceof Error ? error.message : String(error)
+  if (error?.code === 'runtime-unsupported' || error?.code === 'runtime-probe-failed') runtimeFailure = error
+  else skipReason = error instanceof Error ? error.message : String(error)
+}
+
+function skipOrFail(t) {
+  if (runtimeFailure !== undefined) {
+    assert.fail('a DSH runtime candidate was found but is not usable (' + runtimeFailure.code + '): ' + runtimeFailure.message)
+  }
+  if (runtime === undefined) {
+    if (process.env.RUNTIME_GATE_REQUIRE_DSH === '1') {
+      assert.fail('this run requires a real supported DSH runtime, but none was available: ' + skipReason)
+    }
+    t.skip('DSH runtime unavailable: ' + skipReason)
+    return true
+  }
+  return false
 }
 
 function assertTempParentClean(sandbox) {
@@ -49,7 +65,7 @@ function memoryIo() {
 }
 
 test('integration: real DSH verifies a plugin with scenarios and --full via the CLI, registers a receipt and keeps the user profile untouched', { timeout: 420000 }, async t => {
-  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  if (skipOrFail(t)) return
   const sandbox = makeSandbox()
   const beforeHome = snapshotDirectory(sandbox.userHome)
   try {
@@ -63,7 +79,7 @@ test('integration: real DSH verifies a plugin with scenarios and --full via the 
     assert.equal(receipt.subject.name, 'dsh-gate-hello')
     assert.equal(receipt.subject.version, '1.0.0')
     assert.deepEqual(receipt.subject.manifestKind, ['bundle'])
-    assert.equal(receipt.declared.range, '^0.3.0-rc.4')
+    assert.equal(receipt.declared.range, '^0.3.0-rc.4 || ^0.4.0-rc.1')
     assert.equal(receipt.declared.admitted, true)
     assert.equal(receipt.declared.source, 'dsh-install')
     assert.equal(receipt.declared.exempted, false)
@@ -120,7 +136,7 @@ test('integration: real DSH verifies a plugin with scenarios and --full via the 
 })
 
 test('integration: --installed directly packs an installed directory and still selects its bundle', { timeout: 180000 }, async t => {
-  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  if (skipOrFail(t)) return
   const sandbox = makeSandbox()
   try {
     const installedDir = path.join(sandbox.root, 'installed-copy')
@@ -140,7 +156,7 @@ test('integration: --installed directly packs an installed directory and still s
   }
 })
 test('integration: swallowed waterfall is reported as hook-chain-broken at L2', { timeout: 180000 }, async t => {
-  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  if (skipOrFail(t)) return
   const sandbox = makeSandbox()
   try {
     const result = await verifyPlugin({ input: path.join(FIXTURES, 'bad-hook'), runtime, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
@@ -159,8 +175,101 @@ test('integration: swallowed waterfall is reported as hook-chain-broken at L2', 
   }
 })
 
+test('integration: a plain target with a synchronous swallowed hook fails the entry/tail check', { timeout: 180000 }, async t => {
+  if (skipOrFail(t)) return
+  const sandbox = makeSandbox()
+  try {
+    const result = await verifyPlugin({ input: path.join(FIXTURES, 'bad-hook-plain'), runtime, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
+    const check = result.receipt.checks.find(item => item.id === 'L3.hook-chain')
+    assert.equal(result.receipt.verdict, 'fail')
+    assert.equal(check.status, 'fail')
+    assert.equal(check.code, 'hook-chain-broken')
+    assert.match(check.message, /tools\/pre-execute/)
+    assert.equal(result.artifacts.tempRemoved, true)
+    assertTempParentClean(sandbox)
+  } finally {
+    fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('integration: a hook registered inside the 500 ms settle window and before the tail sentinel is caught by entry/tail counts', { timeout: 180000 }, async t => {
+  if (skipOrFail(t)) return
+  const sandbox = makeSandbox()
+  try {
+    const result = await verifyPlugin({ input: path.join(FIXTURES, 'bad-hook-late'), runtime, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
+    const check = result.receipt.checks.find(item => item.id === 'L3.hook-chain')
+    assert.equal(result.receipt.verdict, 'fail')
+    assert.equal(check.status, 'fail')
+    assert.equal(check.code, 'hook-chain-broken')
+    assert.match(check.message, /tools\/pre-execute/)
+    const entries = result.receipt.observations.hookEntryCounts['tools/pre-execute'] ?? 0
+    const tails = result.receipt.observations.hookCounts['tools/pre-execute'] ?? 0
+    assert.ok(entries >= 1, 'the prepend entry sentinel must observe the dispatch')
+    assert.ok(entries > tails, 'a swallow between the entry and tail sentinels leaves the tail count lower')
+    assert.equal(result.artifacts.tempRemoved, true)
+    assertTempParentClean(sandbox)
+  } finally {
+    fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('integration: an 800 ms delayed swallowing listener is caught by deterministic tail tracking', { timeout: 180000 }, async t => {
+  if (skipOrFail(t)) return
+  const sandbox = makeSandbox()
+  try {
+    const result = await verifyPlugin({ input: path.join(FIXTURES, 'bad-hook-late-800'), runtime, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
+    const check = result.receipt.checks.find(item => item.id === 'L3.hook-chain')
+    assert.equal(result.receipt.verdict, 'fail')
+    assert.equal(check.status, 'fail')
+    assert.equal(check.code, 'hook-chain-broken')
+    assert.match(check.message, /registered after the tail sentinel/)
+    assert.ok(result.receipt.observations.hookChainViolations.some(item => item.event === 'tools/pre-execute'), JSON.stringify(result.receipt.observations.hookChainViolations))
+    assert.equal(result.artifacts.tempRemoved, true)
+    assertTempParentClean(sandbox)
+  } finally {
+    fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('integration: a listener lazily registered from session/created is caught deterministically', { timeout: 180000 }, async t => {
+  if (skipOrFail(t)) return
+  const sandbox = makeSandbox()
+  try {
+    const result = await verifyPlugin({ input: path.join(FIXTURES, 'bad-hook-lazy'), runtime, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
+    const check = result.receipt.checks.find(item => item.id === 'L3.hook-chain')
+    assert.equal(result.receipt.verdict, 'fail')
+    assert.equal(check.status, 'fail')
+    assert.equal(check.code, 'hook-chain-broken')
+    assert.match(check.message, /registered after the tail sentinel/)
+    assert.ok(result.receipt.observations.hookChainViolations.some(item => item.event === 'tools/pre-execute'), JSON.stringify(result.receipt.observations.hookChainViolations))
+    assert.equal(result.artifacts.tempRemoved, true)
+    assertTempParentClean(sandbox)
+  } finally {
+    fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('integration: a companion that swallows tools/pre-execute fails the target run', { timeout: 180000 }, async t => {
+  if (skipOrFail(t)) return
+  const sandbox = makeSandbox()
+  try {
+    const compTemp = path.join(sandbox.root, 'bad-comp-pack-temp')
+    fs.mkdirSync(compTemp, { recursive: true })
+    const compPacked = await packPlugin(path.join(FIXTURES, 'bad-companion'), { tempDir: compTemp, env: sandbox.env })
+    const result = await verifyPlugin({ input: path.join(FIXTURES, 'hello'), runtime, companions: [compPacked.tarballPath], cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
+    const check = result.receipt.checks.find(item => item.id === 'L3.hook-chain')
+    assert.equal(result.receipt.verdict, 'fail')
+    assert.equal(check.status, 'fail')
+    assert.equal(check.code, 'hook-chain-broken')
+    assert.match(check.message, /tools\/pre-execute/)
+    assertTempParentClean(sandbox)
+  } finally {
+    fs.rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
 test('integration: unexpected workspace side effect is reported as unexpected-workspace-change', { timeout: 180000 }, async t => {
-  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  if (skipOrFail(t)) return
   const sandbox = makeSandbox()
   try {
     const result = await verifyPlugin({ input: path.join(FIXTURES, 'bad-file'), runtime, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
@@ -179,7 +288,7 @@ test('integration: unexpected workspace side effect is reported as unexpected-wo
 })
 
 test('integration: an activation crash is reported as entry-inactive and stops at L1', { timeout: 180000 }, async t => {
-  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  if (skipOrFail(t)) return
   const sandbox = makeSandbox()
   try {
     const result = await verifyPlugin({ input: path.join(FIXTURES, 'crash'), runtime, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
@@ -198,7 +307,7 @@ test('integration: an activation crash is reported as entry-inactive and stops a
 })
 
 test('integration: declared incompatible engines.dsh is rejected by the real DSH installer', { timeout: 120000 }, async t => {
-  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  if (skipOrFail(t)) return
   const sandbox = makeSandbox()
   try {
     const result = await verifyPlugin({ input: path.join(FIXTURES, 'incompatible'), runtime, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 120000 })
@@ -218,7 +327,7 @@ test('integration: declared incompatible engines.dsh is rejected by the real DSH
 })
 
 test('integration: tarball input automatically loads its packaged L4 scenario config', { timeout: 180000 }, async t => {
-  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  if (skipOrFail(t)) return
   const sandbox = makeSandbox()
   try {
     const packTemp = path.join(sandbox.root, 'pack-temp')
@@ -245,7 +354,7 @@ test('integration: tarball input automatically loads its packaged L4 scenario co
 })
 
 test('integration: artifact hash and Git-head expectations fail at L0 before installation', { timeout: 120000 }, async t => {
-  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  if (skipOrFail(t)) return
   const sandbox = makeSandbox()
   try {
     const packTemp = path.join(sandbox.root, 'pack-temp')
@@ -293,7 +402,7 @@ test('integration: artifact hash and Git-head expectations fail at L0 before ins
   }
 })
 test('integration: --allow-version records declared rejection and observed pass via a temporary exact-version exemption', { timeout: 180000 }, async t => {
-  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  if (skipOrFail(t)) return
   const sandbox = makeSandbox()
   try {
     const result = await verifyPlugin({ input: path.join(FIXTURES, 'incompatible'), runtime, allowVersion: true, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
@@ -313,7 +422,7 @@ test('integration: --allow-version records declared rejection and observed pass 
 })
 
 test('integration: upgrade verification installs the previous version first and confirms the new version replaces it', { timeout: 180000 }, async t => {
-  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  if (skipOrFail(t)) return
   const sandbox = makeSandbox()
   try {
     const oldDir = path.join(sandbox.root, 'hello-old')
@@ -341,7 +450,7 @@ test('integration: upgrade verification installs the previous version first and 
 })
 
 test('integration: --with installs and activates a plain companion in the same temporary profile', { timeout: 180000 }, async t => {
-  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  if (skipOrFail(t)) return
   const sandbox = makeSandbox()
   try {
     const compTemp = path.join(sandbox.root, 'comp-pack-temp')
@@ -365,7 +474,7 @@ test('integration: --with installs and activates a plain companion in the same t
 })
 
 test('integration: swallowing fs/edit-intent is detected by the expanded fs chain check', { timeout: 180000 }, async t => {
-  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  if (skipOrFail(t)) return
   const sandbox = makeSandbox()
   try {
     const result = await verifyPlugin({ input: path.join(FIXTURES, 'bad-fs-hook'), runtime, cwd: ROOT, env: sandbox.env, tempParent: sandbox.tempParent, timeoutMs: 180000 })
@@ -386,7 +495,7 @@ test('integration: swallowing fs/edit-intent is detected by the expanded fs chai
 })
 
 test('integration: isolated pnpm build policy is inconclusive and explicit policy reaches install', { timeout: 360000 }, async t => {
-  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  if (skipOrFail(t)) return
   const sandbox = makeSandbox()
   try {
     const fixture = path.join(FIXTURES, 'build-script')
@@ -420,7 +529,7 @@ test('integration: isolated pnpm build policy is inconclusive and explicit polic
 })
 
 test('integration: host-services opt-in composes real providers and clears only true missing services', { timeout: 420000 }, async t => {
-  if (runtime === undefined) { t.skip('DSH runtime unavailable: ' + skipReason); return }
+  if (skipOrFail(t)) return
   const sandbox = makeSandbox()
   try {
     const fixture = path.join(FIXTURES, 'host-services')

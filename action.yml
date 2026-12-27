@@ -12,11 +12,11 @@ inputs:
   dsh-version:
     description: 'Exact DSH version installed globally for the verification run.'
     required: false
-    default: '0.3.0-rc.5'
+    default: '0.4.0-rc.1'
   node-version:
-    description: 'Node.js version (must satisfy DSH engines, >=24.22.3).'
+    description: 'Node.js version (must satisfy DSH engines: ^24.22.3 || >=26.13.1).'
     required: false
-    default: '24'
+    default: '24.22.3'
   pnpm-version:
     description: 'pnpm major installed for DSH plugin management.'
     required: false

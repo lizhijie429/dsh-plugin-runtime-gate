@@ -472,6 +472,28 @@
             "minimum": 0
           }
         },
+        "hookEntryCounts": {
+          "type": "object",
+          "description": "Entry-sentinel counts for waterfall hooks, paired with hookCounts tail-sentinel counts to detect swallowed next().",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "hookChainViolations": {
+          "type": "array",
+          "description": "Listeners discovered after the probe tail sentinel in Cordis's live event registry; each makes L3.hook-chain fail.",
+          "items": {
+            "type": "object",
+            "required": ["event", "phase", "after", "rehung"],
+            "properties": {
+              "event": { "type": "string" },
+              "phase": { "type": "string" },
+              "after": { "type": "integer", "minimum": 0 },
+              "rehung": { "type": "boolean" }
+            }
+          }
+        },
         "targetEntries": {
           "type": "array",
           "items": {

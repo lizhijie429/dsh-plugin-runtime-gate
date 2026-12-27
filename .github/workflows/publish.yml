@@ -14,7 +14,7 @@ name: publish
 #
 # The Trusted Publisher entry on npmjs.com starts as "Pending validation": complete one
 # successful publish before the deadline shown there to validate it. The workflow installs
-# DSH 0.3.0-rc.5 on Ubuntu so the release gate runs the real-DSH integration tests, not
+# DSH 0.4.0-rc.1 on Ubuntu so the release gate runs the real-DSH integration tests, not
 # only unit tests and pack:check.
 
 on:
@@ -37,9 +37,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          # Node 24.9+ is the floor DSH itself requires (engines.node); publishing
-          # from the same runtime keeps the release gate representative.
-          node-version: 24
+          # DSH 0.4 requires Node ^24.22.3 || >=26.13.1; publishing from the
+          # same runtime keeps the release gate representative.
+          node-version: 24.22.3
           registry-url: https://registry.npmjs.org
       # npm 11.5.1+ is what trusted publishing (OIDC) needs. The major is pinned
       # deliberately: npm 12 changed the `pack --dry-run --json` shape, and a
@@ -47,9 +47,18 @@ jobs:
       - name: Use npm 11
         run: npm install --global npm@11
       - name: Install DSH runtime for the release gate
-        run: npm install --global @deepseek-ai/dsh@0.3.0-rc.5 pnpm@11
+        run: npm install --global @deepseek-ai/dsh@0.4.0-rc.1 pnpm@11
       - name: Release gate (tests + packed file list)
-        run: npm run verify
+        shell: bash
+        env:
+          RUNTIME_GATE_REQUIRE_DSH: '1'
+        run: |
+          set -euo pipefail
+          npm run verify 2>&1 | tee release-gate-output.log
+          grep -Eq '^ℹ tests [1-9][0-9]*$' release-gate-output.log
+          grep -Eq '^ℹ pass [1-9][0-9]*$' release-gate-output.log
+          grep -Eq '^ℹ skipped 0$' release-gate-output.log
+          grep -Fq 'integration: real DSH verifies a plugin' release-gate-output.log
       - name: Check the tag matches package.json
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash

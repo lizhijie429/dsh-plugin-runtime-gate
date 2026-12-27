@@ -18,11 +18,13 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        node: [24]
-        dsh: ['0.3.0-rc.4', '0.3.0-rc.5']
+        node: ['24.22.3']
+        dsh: ['0.3.0-rc.4', '0.3.0-rc.5', '0.4.0-rc.1']
         exclude:
           - os: windows-latest
             dsh: '0.3.0-rc.4'
+          - os: windows-latest
+            dsh: '0.3.0-rc.5'
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -30,14 +32,28 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       # The plugin has zero runtime npm dependencies and ships vendored copies.
-      # Ubuntu installs each supported DSH version so the real-DSH integration
-      # tests run against every declared baseline in CI; Windows still runs unit
-      # tests plus pack:check (integration auto-skips without a DSH runtime there).
+      # Ubuntu installs each supported DSH version, requires a runtime and
+      # asserts zero skipped tests plus a real integration case; Windows runs
+      # unit tests plus pack:check on its 0.4 row (integration skips without a
+      # DSH runtime installed there).
       - name: Install DSH runtime for real integration tests (Ubuntu)
         if: runner.os == 'Linux'
         shell: bash
         run: npm install --global "@deepseek-ai/dsh@${{ matrix.dsh }}" pnpm@11
-      - name: Run unit and integration tests
+      - name: Run tests with real DSH integration (Ubuntu)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          RUNTIME_GATE_REQUIRE_DSH: '1'
+        run: |
+          set -euo pipefail
+          npm test 2>&1 | tee test-output.log
+          grep -Eq '^ℹ tests [1-9][0-9]*$' test-output.log
+          grep -Eq '^ℹ pass [1-9][0-9]*$' test-output.log
+          grep -Eq '^ℹ skipped 0$' test-output.log
+          grep -Fq 'integration: real DSH verifies a plugin' test-output.log
+      - name: Run tests (Windows, no DSH runtime)
+        if: runner.os != 'Linux'
         run: npm test
       - name: Validate the packed file list
         run: npm run pack:check

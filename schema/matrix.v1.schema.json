@@ -21,6 +21,13 @@
       "type": "string",
       "format": "date-time"
     },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Diagnostics for receipts ignored while building this matrix (for example invalid or tampered input)."
+    },
     "subjects": {
       "type": "array",
       "items": {

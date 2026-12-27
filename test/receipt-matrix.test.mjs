@@ -49,6 +49,30 @@ test('receipt: canonical stringify, digest stability and validation', () => {
   const badCheck = finalizeReceipt({ ...receipt, checks: [{ id: 'x', level: 'L9', status: 'maybe' }] })
   assert.equal(validateReceipt(badCheck).ok, false)
   assert.equal(receiptSummary(receipt).checkCounts.pass, 4)
+  const validViolations = makeReceipt({ observations: { hookChainViolations: [
+    { event: 'tools/pre-execute', phase: 'dispatch', after: 2, rehung: true },
+    { event: 'fs/edit-intent', phase: 'lifecycle:session/created', after: 0, rehung: false },
+  ] } })
+  assert.deepEqual(validateReceipt(validViolations), { ok: true, errors: [] })
+  const malformedViolations = [
+    { value: 'not-an-array', error: 'must be an array' },
+    { value: [null], error: 'must be an object' },
+    { value: [{ phase: 'dispatch', after: 1, rehung: true }], error: '.event must be a string' },
+    { value: [{ event: 7, phase: 'dispatch', after: 1, rehung: true }], error: '.event must be a string' },
+    { value: [{ event: 'tools/pre-execute', after: 1, rehung: true }], error: '.phase must be a string' },
+    { value: [{ event: 'tools/pre-execute', phase: null, after: 1, rehung: true }], error: '.phase must be a string' },
+    { value: [{ event: 'tools/pre-execute', phase: 'dispatch', rehung: true }], error: '.after must be a non-negative integer' },
+    { value: [{ event: 'tools/pre-execute', phase: 'dispatch', after: '1', rehung: true }], error: '.after must be a non-negative integer' },
+    { value: [{ event: 'tools/pre-execute', phase: 'dispatch', after: -1, rehung: true }], error: '.after must be a non-negative integer' },
+    { value: [{ event: 'tools/pre-execute', phase: 'dispatch', after: 1.5, rehung: true }], error: '.after must be a non-negative integer' },
+    { value: [{ event: 'tools/pre-execute', phase: 'dispatch', after: 1, rehung: 'yes' }], error: '.rehung must be a boolean' },
+    { value: [{ event: 'tools/pre-execute', phase: 'dispatch', after: 1 }], error: '.rehung must be a boolean' },
+  ]
+  for (const { value, error } of malformedViolations) {
+    const result = validateReceipt(makeReceipt({ observations: { hookChainViolations: value } }))
+    assert.equal(result.ok, false, 'malformed violations must be rejected: ' + JSON.stringify(value))
+    assert.ok(result.errors.some(message => message.includes('hookChainViolations') && message.includes(error)), JSON.stringify(result.errors))
+  }
 })
 
 test('receipt: accepts audit fields and matrix keeps declared rejection separate from observed pass', () => {
@@ -96,6 +120,19 @@ test('matrix: groups by subject, dedupes tuple by latest time and renders markdo
   const tampered = { ...newer, verdict: 'fail' }
   const filtered = buildMatrix([tampered], { generatedAt: '2026-12-23T00:00:00.000Z' })
   assert.equal(filtered.subjects.length, 0, 'tampered receipts must not enter the matrix')
+  assert.equal(filtered.warnings.length, 1, 'buildMatrix must report why an invalid receipt was ignored')
+  assert.match(filtered.warnings[0], /ignored invalid receipt #1:/)
+  const mixed = buildMatrix([newer, tampered], { generatedAt: '2026-12-23T00:00:00.000Z', warnings: ['merge warning'] })
+  assert.equal(mixed.subjects.length, 1)
+  assert.equal(mixed.warnings.length, 2)
+  assert.equal(mixed.warnings[0], 'merge warning')
+  assert.match(mixed.warnings[1], /ignored invalid receipt #2:/)
+  const filteredMarkdown = matrixToMarkdown(filtered)
+  assert.match(filteredMarkdown, /## Warnings/)
+  assert.match(filteredMarkdown, /ignored invalid receipt #1:/)
+  const mixedMarkdown = matrixToMarkdown(mixed)
+  assert.match(mixedMarkdown, /- merge warning/)
+  assert.match(mixedMarkdown, /- ignored invalid receipt #2:/)
   const markdown = matrixToMarkdown(matrix)
   assert.match(markdown, /demo-plugin@1\.0\.0/)
   assert.match(markdown, /pass@L4/)
@@ -175,4 +212,3 @@ test('registry: collectReceiptsFromPaths scans directories, dedupes and ignores 
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
-

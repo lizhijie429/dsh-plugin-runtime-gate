@@ -31,7 +31,8 @@ try {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
   if (manifest.name !== 'dsh-plugin-runtime-gate') fail('unexpected package name: ' + manifest.name)
   if (!manifest.bin || manifest.bin['dsh-plugin-runtime-gate'] !== './bin/dsh-plugin-runtime-gate.mjs') fail('bin mapping is wrong')
-  if (manifest.engines?.dsh !== '^0.3.0-rc.4') fail('engines.dsh baseline changed without review')
+  if (manifest.engines?.dsh !== '^0.3.0-rc.4 || ^0.4.0-rc.1') fail('engines.dsh baseline changed without review')
+  if (manifest.engines?.node !== '^24.22.3 || >=26.13.1') fail('engines.node must match the supported DSH 0.4 runtime range')
   if (manifest.dsh?.manifestVersion !== 1 || manifest.dsh?.bundle?.patch !== './cordis.patch.yml') fail('dsh.bundle.patch declaration is wrong')
   if (manifest.dsh?.client?.platform !== 'web') fail('dsh.client.platform must be web')
   const packed = await packPlugin(ROOT, { tempDir, env: process.env, ignoreScripts: true })
@@ -55,4 +56,3 @@ try {
 } finally {
   fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 }
-

@@ -23,8 +23,8 @@ test('manifest: package identity, exports, files whitelist and DSH bundle/client
   assert.equal(manifest.exports['./icon'], manifest.icon)
   assert.ok(fs.existsSync(path.join(ROOT, manifest.icon)))
   for (const item of ['index.mjs', 'bin', 'lib', 'vendor', 'locale/*.json', 'assets', 'schema', 'examples', 'cordis.patch.yml', 'README.md', 'README.en.md', 'CHANGELOG.md', 'LICENSE']) assert.ok(manifest.files.includes(item), 'files whitelist missing ' + item)
-  assert.equal(manifest.engines.node, '>=24.9')
-  assert.equal(manifest.engines.dsh, '^0.3.0-rc.4')
+  assert.equal(manifest.engines.node, '^24.22.3 || >=26.13.1')
+  assert.equal(manifest.engines.dsh, '^0.3.0-rc.4 || ^0.4.0-rc.1')
   assert.equal(manifest.dsh.manifestVersion, 1)
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
   assert.equal(manifest.dsh.client.platform, 'web')
@@ -33,6 +33,7 @@ test('manifest: package identity, exports, files whitelist and DSH bundle/client
   assert.ok(manifest.sideEffects.includes('./lib/client.js'))
   assert.ok(manifest.scripts.test.includes('node --test'))
   assert.ok(manifest.scripts.verify.includes('pack:check'))
+  assert.equal(manifest.scripts['market:index'], 'node scripts/update-market-index.mjs')
 })
 
 test('manifest: bundle patch row id and default config stay aligned', () => {
@@ -102,8 +103,22 @@ test('manifest: authored text files are BOM-free UTF-8 and JSON files parse', ()
 })
 
 test('manifest: documented entry points and schemas exist', () => {
-  for (const rel of ['index.mjs', 'lib/client.js', 'lib/cli.mjs', 'lib/verify.mjs', 'lib/composition.mjs', 'action.yml', 'README.md', 'README.en.md', 'CHANGELOG.md', 'LICENSE', 'docs/DETAIL.md', 'docs/RECEIPT-CONSUMER-CONTRACT.md', 'schema/receipt.v1.schema.json', 'schema/matrix.v1.schema.json', 'schema/scenario.v1.schema.json', 'examples/dsh-plugin-runtime-gate.config.json', 'examples/advisory-review.yml', 'scripts/check-pack.mjs', 'test/fixtures/companion/package.json', 'test/fixtures/bad-fs-hook/package.json']) {
+  for (const rel of ['index.mjs', 'lib/client.js', 'lib/cli.mjs', 'lib/verify.mjs', 'lib/composition.mjs', 'action.yml', 'README.md', 'README.en.md', 'CHANGELOG.md', 'LICENSE', 'docs/DETAIL.md', 'docs/RECEIPT-CONSUMER-CONTRACT.md', 'docs/index.json', 'docs/icons/runtime-gate.svg', 'schema/receipt.v1.schema.json', 'schema/matrix.v1.schema.json', 'schema/scenario.v1.schema.json', 'examples/dsh-plugin-runtime-gate.config.json', 'examples/advisory-review.yml', 'scripts/check-pack.mjs', 'scripts/update-market-index.mjs', 'scripts/semver-compare.mjs', 'test/fixtures/companion/package.json', 'test/fixtures/bad-fs-hook/package.json', 'test/fixtures/bad-hook-plain/package.json', 'test/fixtures/bad-hook-late/package.json', 'test/fixtures/bad-hook-late-800/package.json', 'test/fixtures/bad-hook-lazy/package.json', 'test/fixtures/bad-companion/package.json']) {
     assert.ok(fs.existsSync(path.join(ROOT, rel)), 'missing ' + rel)
+  }
+})
+
+test('probe: entry/tail sentinels, settle window and removed-hook cleanup are locked', () => {
+  const probe = fs.readFileSync(path.join(ROOT, 'lib', 'probe.mjs'), 'utf8')
+  assert.match(probe, /PROBE_ACTIVATION_SETTLE_MS = 500/)
+  assert.match(probe, /hookEntries/)
+  assert.match(probe, /chainViolations/)
+  assert.match(probe, /_hooks/)
+  assert.match(probe, /ensureTail/)
+  assert.match(probe, /\{ prepend: true \}/)
+  assert.match(probe, /async function apply/)
+  for (const removed of ['agent/request-error', 'compaction/summary-error', 'fs/delete-intent', 'approval/request', 'user-questions/request', 'workspace/session-activity', 'agent/inbox/discarded', 'agent/error']) {
+    assert.equal(probe.includes(removed), false, 'removed/non-required hook must not be registered: ' + removed)
   }
 })
 
@@ -133,12 +148,19 @@ test('manifest: CI and npm Trusted Publishing workflows match the release contra
   assert.match(publish, /lizhijie429\/dsh-plugin-runtime-gate/)
   assert.match(publish, /workflow `publish\.yml`/)
   assert.match(publish, /npm run verify/)
+  assert.match(publish, /RUNTIME_GATE_REQUIRE_DSH: '1'/, 'the publish gate must require a real DSH runtime')
+  assert.match(publish, /set -euo pipefail/, 'the publish gate must stop when npm run verify fails')
+  assert.match(publish, /npm run verify 2>&1 \| tee release-gate-output\.log/)
+  assert.match(publish, /grep -Eq '\^ℹ tests \[1-9\]\[0-9\]\*\$' release-gate-output\.log/, 'the publish gate must assert tests ran')
+  assert.match(publish, /grep -Eq '\^ℹ pass \[1-9\]\[0-9\]\*\$' release-gate-output\.log/, 'the publish gate must assert tests passed')
+  assert.match(publish, /grep -Eq '\^ℹ skipped 0\$' release-gate-output\.log/, 'the publish gate must assert zero skipped tests')
+  assert.match(publish, /grep -Fq 'integration: real DSH verifies a plugin' release-gate-output\.log/, 'the publish gate must assert the real-DSH integration test actually ran')
   assert.match(publish, /npm publish --provenance --access public/)
   assert.match(publish, /startsWith\(github\.ref, 'refs\/tags\/v'\)/)
   assert.match(publish, /npm install --global npm@11/)
-  assert.match(publish, /npm install --global @deepseek-ai\/dsh@0\.3\.0-rc\.5 pnpm@11/)
+  assert.match(publish, /npm install --global @deepseek-ai\/dsh@0\.4\.0-rc\.1 pnpm@11/)
   assert.match(publish, /uses: actions\/setup-node@v4/)
-  assert.match(publish, /node-version: 24/)
+  assert.match(publish, /node-version: 24\.22\.3/)
   assert.match(publish, /is already published/)
   // Provenance needs the OIDC permission; assert on the block so the test never
   // spells out a `keyword: value` assignment that reads like a credential.
@@ -148,10 +170,14 @@ test('manifest: CI and npm Trusted Publishing workflows match the release contra
   assert.match(testWorkflow, /^name: test$/m)
   assert.match(testWorkflow, /run: npm test/)
   assert.match(testWorkflow, /run: npm run pack:check/)
+  assert.match(testWorkflow, /RUNTIME_GATE_REQUIRE_DSH: '1'/, 'Ubuntu CI must require a real DSH runtime')
+  assert.match(testWorkflow, /set -euo pipefail/, 'Ubuntu CI must stop when npm test fails')
+  assert.match(testWorkflow, /grep -Eq '\^ℹ skipped 0\$' test-output\.log/, 'Ubuntu CI must assert zero skipped tests')
+  assert.match(testWorkflow, /integration: real DSH verifies a plugin/, 'Ubuntu CI must assert the real-DSH integration test actually ran')
   assert.match(testWorkflow, /ubuntu-latest/)
   assert.match(testWorkflow, /windows-latest/)
-  assert.match(testWorkflow, /node: \[24\]/)
-  assert.ok(testWorkflow.includes("dsh: ['0.3.0-rc.4', '0.3.0-rc.5']"), 'CI must cover both supported DSH versions')
+  assert.match(testWorkflow, /node: \['24\.22\.3'\]/)
+  assert.ok(testWorkflow.includes("dsh: ['0.3.0-rc.4', '0.3.0-rc.5', '0.4.0-rc.1']"), 'CI must cover every supported DSH baseline')
   assert.ok(testWorkflow.includes('npm install --global "@deepseek-ai/dsh@${{ matrix.dsh }}" pnpm@11'), 'CI must install the matrix DSH version')
   const action = fs.readFileSync(path.join(ROOT, 'action.yml'), 'utf8')
   assert.match(action, /^name: 'DSH Runtime Gate'$/m)
@@ -164,6 +190,8 @@ test('manifest: CI and npm Trusted Publishing workflows match the release contra
   assert.match(action, /steps\.verify\.outputs\.exit-code/)
   assert.match(action, /read verdict from the receipt/, 'exit-code output description must clarify advisory semantics')
   assert.match(action, /advisory:/)
+  assert.match(action, /dsh-version:[\s\S]*?default: '0\.4\.0-rc\.1'/)
+  assert.match(action, /node-version:[\s\S]*?default: '24\.22\.3'/)
   assert.match(action, /INPUT_ADVISORY/)
   assert.match(action, /RUNTIME_GATE_ADVISORY/)
   assert.match(action, /files-sha256:/)

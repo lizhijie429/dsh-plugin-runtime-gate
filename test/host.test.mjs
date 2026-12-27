@@ -270,8 +270,12 @@ test('settings API: loopback detection, header/origin checks, auth admission and
     async startVerify(name) { calls.push({ action: 'verify', name }); return { ok: true, status: 202 } },
     cancelVerify() { calls.push({ action: 'cancel' }); return { ok: true, status: 200 } },
   }
-  const ctx = { get(name) { if (name === 'webServer') return { protocol: 'http:' }; if (name === 'connection') return { admit() { return { peer: { principal: { kind: 'user' } } } } }; return undefined } }
-  const handler = createApiHandler({ ctx, controller })
+  const strictCtx = {
+    get(name) { if (name === 'webServer') return { protocol: 'http:' }; if (name === 'connection') return { admit() { return { peer: { principal: { kind: 'user' } } } } }; return undefined },
+    get webServer() { throw new Error('cannot get property "webServer" without inject') },
+    get connection() { throw new Error('cannot get property "connection" without inject') },
+  }
+  const handler = createApiHandler({ ctx: strictCtx, controller })
 
   function fakeReq({ method = 'GET', headers = {}, body } = {}) {
     const stream = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))])
@@ -305,35 +309,52 @@ test('settings API: loopback detection, header/origin checks, auth admission and
   assert.equal((await invoke(fakeReq({ method: 'POST', headers: header, body: { action: 'unknown' } }))).status, 400)
   assert.equal((await invoke(fakeReq({ method: 'POST', headers: header, body: null }))).status, 400)
   assert.equal((await invoke(fakeReq({ method: 'DELETE', headers: header }))).status, 405)
-  const unauthCtx = { get(name) { if (name === 'connection') return { admit() { return { rejection: 401 } } }; return undefined } }
+  const unauthCtx = {
+    get(name) { if (name === 'connection') return { admit() { return { rejection: 401 } } }; return undefined },
+    get webServer() { throw new Error('cannot get property "webServer" without inject') },
+    get connection() { throw new Error('cannot get property "connection" without inject') },
+  }
   const unauthHandler = createApiHandler({ ctx: unauthCtx, controller })
   const unauthRes = fakeRes()
   await unauthHandler(fakeReq({ headers: header }), unauthRes, {})
   assert.equal(unauthRes.status, 401)
+  assert.equal(unauthRes.json().error, 'dsh web authentication required', 'missing peer must fail closed as 401, not 500')
 })
 
-test('settings API: registerSettingsWeb only registers on loopback with auth required', () => {
+test('settings API: registerSettingsWeb only registers on loopback with auth required', async () => {
   const routes = []
   function makeCtx(host) {
     return {
       get(name) { if (name === 'webServer') return { host }; return undefined },
+      get webServer() { throw new Error('cannot get property "webServer" without inject') },
+      get connection() { throw new Error('cannot get property "connection" without inject') },
       inject(deps, callback) {
         const sub = {
           webServer: { host, register(route) { routes.push(route); return () => {} } },
+          get(name) {
+            if (name === 'webServer') return { host, protocol: 'http:' }
+            if (name === 'connection') return { admit() { return { peer: { principal: { kind: 'user' } } } } }
+            return undefined
+          },
           effect(fn) { fn() },
         }
         callback(sub)
       },
     }
   }
-  registerSettingsWeb(makeCtx('0.0.0.0'), { controller: {}, log: () => {} })
+  const controller = { async getStatus() { return { ok: true, plugins: [] } } }
+  registerSettingsWeb(makeCtx('0.0.0.0'), { controller, log: () => {} })
   assert.equal(routes.length, 0)
-  registerSettingsWeb(makeCtx('127.0.0.1'), { controller: {}, log: () => {} })
+  registerSettingsWeb(makeCtx('127.0.0.1'), { controller, log: () => {} })
   assert.equal(routes.length, 1)
   assert.equal(routes[0].path, '/runtime-gate/api')
   assert.equal(routes[0].auth, 'required')
   assert.equal(routes[0].kind, 'exact')
   assert.equal(typeof routes[0].handler, 'function')
+  const res = { status: null, body: '', writeHead(status) { this.status = status }, end(text) { this.body += text ?? '' } }
+  await routes[0].handler({ method: 'GET', url: API_PATH, headers: { host: '127.0.0.1:3000', origin: 'http://127.0.0.1:3000', [CLIENT_HEADER]: '1' } }, res, { principal: { kind: 'user' } })
+  assert.equal(res.status, 200, 'the handler must use the injected sub context for service reads')
+  assert.equal(JSON.parse(res.body).ok, true)
 })
 
 

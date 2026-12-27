@@ -18,3 +18,4 @@ pnpm-debug.log*
 Thumbs.db
 Desktop.ini
 coverage/
+tmp/

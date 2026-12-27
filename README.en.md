@@ -10,15 +10,15 @@ Runtime verification gate and compatibility matrix for DSH plugins. It installs 
 
 - Packs a local plugin with real `npm pack` (or reads a `.tgz` / installed directory) and installs it with the real `dsh plugin --profile headless add` command, letting the official installer evaluate `engines.dsh` and select bundles.
 - Runs a real `--profile headless` agent loop against a loopback-only Mock LLM speaking DeepSeek/Anthropic Messages SSE (no API key needed).
-- Uses an internal probe plugin and harness to exercise built-in `write`/`edit` plus `gate_probe`, requiring 11 agent/tool/fs/cwd observations (`system-prompt/assemble`, `agent/pre-step`, `agent/request`, `llm/stream`, `tools/pre-execute|execute|post-execute|result`, `fs/write-intent`, `fs/edit-intent`, `working-directory/access`) and 11 stable lifecycle events (session/agent created/event/flush/disposed, inbox, assistant-stream, turn-stopping, status). Optional `approval/request`, `user-questions/request`, `fs/delete-intent`, workspace activity and error hooks are counted when triggered.
+- Uses an internal probe plugin and harness to exercise built-in `write`/`edit` plus `gate_probe`, requiring 11 agent/tool/fs/cwd observations (`system-prompt/assemble`, `agent/pre-step`, `agent/request`, `llm/stream`, `tools/pre-execute|execute|post-execute|result`, `fs/write-intent`, `fs/edit-intent`, `working-directory/access`) and 11 stable lifecycle events (session/agent created/event/flush/disposed, inbox, assistant-stream, turn-stopping, status). Every waterfall has a `{ prepend: true }` entry sentinel and a tail sentinel with equal non-zero counts. The probe also reads Cordis `EventsService._hooks` at entry, tail, `tools/result` and lifecycle checkpoints: if any listener is appended after the tail (arbitrary timer delay or lazy registration from `session/created`), it records `chainViolations`, re-hangs the tail at the live end and fails `L3.hook-chain`; unavailable listener introspection also fails. The 500 ms registration wait is only an ordering optimization for common early registrations, not a correctness window. Removed/non-required listeners such as `agent/request-error` are no longer registered.
 - Supports author-declared L4 scenarios in `dsh-plugin-runtime-gate.config.json`: scripted tool/text turns with assertions on offered tools, tool calls and inputs, tool results, system prompt fragments, workspace globs, exit code and final text. `.tgz` input automatically reads the packaged config (including a package-relative `profilePatch`); optional top-level `activationWorkspaceChanges` declares deliberate activation scaffolding and broad wildcard globs are warned about.
 - Separates declared admission from observed behavior. Opt-in `--allow-version` grants DSH's exact-version exemption only inside the temporary profile (`--accept-risk`), then continues the real loop so a receipt can record `declared.admitted: false`, `exempted: true` and an observed `pass@L3`.
-- `--from <old>` verifies upgrade behavior (previous artifact installed first, installed version replacement, bundle row not dropped); repeatable `--with <path>` installs companions into the same temporary profile, checks companion activation and audits bundle patch files for duplicate insert ids and cross-plugin overrides (`lib/composition.mjs`).
+- `--from <old>` verifies upgrade behavior (previous artifact installed first, installed version replacement, bundle row not dropped); repeatable `--with <path>` installs companions into the same temporary profile, checks companion activation and audits bundle patch files for duplicate insert ids and cross-plugin overrides (`lib/composition.mjs`). Composition audit scope is exactly the target plus explicitly supplied companions; it does not read other plugins from a real profile.
 - Records `subject.sourceGit {commit, dirty}` for directory inputs; `--expect-tarball-sha512`, `--expect-files-sha256` and `--expect-git-head` fail at L0 before any install when the artifact identity differs from the reviewed one. The `L0.expectations` evidence records `expected`, `actual`, `mismatches` and `matched` so a passing receipt binds the reviewed identity it was checked against.
 - `--full` adds L5: `dsh plugin remove` must leave the profile bootable and the target loader entry absent.
 - Writes `receipt.json` / `summary.md` per run and `matrix.json` / `matrix.md` across runtimes; optionally updates `$DSH_HOME/runtime-gate/registry.json`.
 - The DSH settings section **Runtime Gate** (`运行时门禁`) shows installed third-party plugins, status/staleness, latest evidence and explicit re-verify / copy-command actions.
-- Root `action.yml` is a reusable composite GitHub Action that installs DSH/pnpm, runs verification, uploads evidence and exposes verdict/level/receipt plus `files-sha256` / `tarball-sha512` / `receipt-digest` outputs; this repository's Ubuntu CI runs the real-DSH integration suite against both `0.3.0-rc.4` and `0.3.0-rc.5`, and the publish gate runs it against `0.3.0-rc.5`.
+- Root `action.yml` is a reusable composite GitHub Action that installs DSH/pnpm, runs verification, uploads evidence and exposes verdict/level/receipt plus `files-sha256` / `tarball-sha512` / `receipt-digest` outputs; this repository's Ubuntu CI runs the real-DSH integration suite against `0.3.0-rc.4`, `0.3.0-rc.5` and `0.4.0-rc.1`, and the publish gate runs it against `0.4.0-rc.1`.
 - Advisory-first operation: CLI `--advisory` and Action `advisory: 'true'` keep the real `verdict` in the receipt but exit 0 for a produced verification `fail`/`inconclusive` result; packaging, usage and runtime setup errors still exit 2. Action example: [`examples/advisory-review.yml`](examples/advisory-review.yml).
 
 ## Receipt consumer contract
@@ -41,8 +41,8 @@ The full field table, review-time/listing-time/install-time consumption flows an
 
 ## Requirements
 
-- DSH `^0.3.0-rc.4` (verified against both `0.3.0-rc.4` and `0.3.0-rc.5`). Older versions such as `0.2.2-rc.5` are filtered out.
-- CLI runtime Node.js `>=24.9`. Note DSH `0.3.0-rc.4`/`0.3.0-rc.5` itself requires Node `^24.22.3 || >=26.13.1`; the bundled DeepSeek Harness Desktop runtime satisfies that.
+- DSH `^0.3.0-rc.4 || ^0.4.0-rc.1` (verified with real DSH `0.3.0-rc.4`, `0.3.0-rc.5` and `0.4.0-rc.1`). Versions outside that range, such as `0.2.2-rc.5` and `0.4.0-alpha.*`, are filtered out.
+- CLI runtime Node.js `^24.22.3 || >=26.13.1` (the same requirement DSH 0.4 enforces). The bundled DeepSeek Harness Desktop runtime satisfies it.
 - Local directory packing needs `npm`. DSH Desktop CLI provides its own pnpm; npm-installed DSH needs `pnpm` on `PATH` for `plugin add`.
 
 ## Install
@@ -239,15 +239,15 @@ The bundle inserts row `runtime-gate` (`dsh-plugin-runtime-gate`). The plugin pa
 
 ## Failure codes
 
-`pack-failed`, `install-failed`, `install-timeout`, `declared-incompatible`, `compatibility-exemption-failed`, `build-script-blocked`, `bundle-not-selected`, `upgrade-bundle-dropped`, `installed-version-mismatch`, `unsupported-platform`, `probe-install-failed`, `probe-observations-missing`, `entry-missing`, `entry-inactive`, `client-only-not-covered`, `env-service-missing`, `loop-timeout`, `loop-failed`, `probe-tool-not-called`, `probe-tool-error`, `probe-tool-assertion-failed`, `unexpected-model-request`, `fs-tool-missing`, `fs-tool-error`, `fs-hook-chain-broken`, `hook-chain-broken`, `lifecycle-event-missing`, `unexpected-workspace-change`, `probe-marker-missing`, `unhandled-rejection`, `scenario-config-invalid`, `scenario-assertion-failed`, `scenario-tool-missing`, `companion-pack-failed`, `companion-name-conflict`, `companion-install-failed`, `companion-declared-incompatible`, `companion-bundle-not-selected`, `companion-entry-inactive`, `duplicate-insert-id`, `cross-plugin-config-override`, `upgrade-from-pack-failed`, `upgrade-name-mismatch`, `upgrade-from-failed`, `upgrade-from-bundle-not-selected`, `artifact-expectation-mismatch`, `git-head-mismatch`, `uninstall-failed`, `cleanup-failed`, `runtime-unavailable`, `runtime-unsupported`, `usage-error`, `internal-error`.
+`pack-failed`, `install-failed`, `install-timeout`, `declared-incompatible`, `compatibility-exemption-failed`, `build-script-blocked`, `bundle-not-selected`, `upgrade-bundle-dropped`, `installed-version-mismatch`, `unsupported-platform`, `probe-install-failed`, `probe-observations-missing`, `entry-missing`, `entry-inactive`, `client-only-not-covered`, `env-service-missing`, `loop-timeout`, `loop-failed`, `probe-tool-not-called`, `probe-tool-error`, `probe-tool-assertion-failed`, `unexpected-model-request`, `fs-tool-missing`, `fs-tool-error`, `fs-hook-chain-broken`, `hook-chain-broken`, `lifecycle-event-missing`, `unexpected-workspace-change`, `probe-marker-missing`, `unhandled-rejection`, `scenario-config-invalid`, `scenario-assertion-failed`, `scenario-tool-missing`, `companion-pack-failed`, `companion-name-conflict`, `companion-install-failed`, `companion-declared-incompatible`, `companion-bundle-not-selected`, `companion-entry-inactive`, `duplicate-insert-id`, `cross-plugin-config-override`, `upgrade-from-pack-failed`, `upgrade-name-mismatch`, `upgrade-from-failed`, `upgrade-from-bundle-not-selected`, `artifact-expectation-mismatch`, `git-head-mismatch`, `uninstall-failed`, `cleanup-failed`, `runtime-unavailable`, `runtime-probe-failed`, `runtime-unsupported`, `usage-error`, `internal-error`.
 
 ## Limitations
 
 - Mock LLM does not test real model quality, prompts, real network tools or multimodal behavior.
-- Headless mode does not render or exercise the web client UI, slash commands, child sessions or interactive approval panels; pure client plugins remain `inconclusive/client-only-not-covered`. Headless runs use `--approval-policy never`; optional `approval/request` and `user-questions/request` hooks are only counted if a real tool triggers them, not interactively approved.
-- Probe depends on empirically observed DSH 0.3.0-rc.4/rc.5 hook signatures and loader state semantics (`state === 2` active) and must be updated if DSH changes them. DSH `^0.3.0-rc.4` is the declared and tested baseline (verified against both rc.4 and rc.5); `0.2.x` is explicitly rejected. `matrix` only covers installed supported runtimes.
+- Headless mode does not render or exercise the web client UI, slash commands, child sessions or interactive approval panels; pure client plugins remain `inconclusive/client-only-not-covered`. Headless runs use `--approval-policy never`; the probe registers only the required hooks and no longer collects optional `approval/request` / `user-questions/request` events.
+- Probe depends on empirically observed DSH 0.3.0-rc.4/rc.5 and 0.4.0-rc.1 hook signatures, Cordis `EventsService._hooks` listener-array order, and loader state semantics (`state === 2` active); it must be updated if DSH changes them. Every waterfall gets a `{ prepend: true }` entry sentinel plus a tail sentinel; both counts must match, and deterministic registry checks fail if any listener is appended after the tail or if introspection is unavailable. The 500 ms wait is only an ordering optimization, not a guarantee. DSH `^0.3.0-rc.4 || ^0.4.0-rc.1` is the declared and tested baseline; `0.2.x` is explicitly rejected. `matrix` only covers installed supported runtimes.
 - L4 scenarios cover only what the author declares; tool-call inputs are subset-matched and workspace globs are permissive by declaration. `activationWorkspaceChanges` relaxes the generic activation check; broad wildcard-only globs produce warnings.
-- `--with` composition auditing reads the DSH 0.3 flat patch format (top-level `- id:` overrides and `- insert:` row lists, including nested `group: true` rows) while still accepting legacy block-form `update`/`remove`. It fails duplicate insert ids and cross-plugin overrides inside the verified group, records external/core overrides as warnings, and does not replace a full profile-wide conflict scanner.
+- `--with` composition auditing covers only the target plus explicitly supplied companion artifacts; it does not read other plugins already installed in a real profile. Add every related plugin via `--with` for a joint audit. It reads the DSH 0.3/0.4 flat patch format (top-level `- id:` overrides and `- insert:` row lists, including nested `group: true` rows) while still accepting legacy block-form `update`/`remove`. It fails duplicate insert ids and cross-plugin overrides inside the verified group, records external/core overrides as warnings, and does not replace a full profile-wide conflict scanner.
 - Receipts are hash-bound integrity evidence, not signed attestations or an audit ledger; npm provenance and commit/review identity must be checked externally (use `--expect-*` in CI).
 - The isolated temporary profile does not inherit a real profile's pnpm build policy, store configuration or `prefer-offline` setting. Build scripts are never auto-authorized; reproduce a target policy explicitly with `--strict-dep-builds`, `--allow-build` and `--ignore-build`, and reuse caches explicitly with `--pnpm-store` / `--prefer-offline` / `--offline`. Plugin add/remove is retried once on transient `EPERM/EBUSY/EAGAIN/ETXTBSY`.
 - `--host-services web` widens coverage with real official DSH providers only; it is not a full desktop profile and does not use fake service stubs. Other desktop-only services may still end in `inconclusive/env-service-missing`.
@@ -257,20 +257,20 @@ The bundle inserts row `runtime-gate` (`dsh-plugin-runtime-gate`). The plugin pa
 
 ```bash
 cd dsh-plugin-runtime-gate
-npm test            # unit + real-DSH integration (auto-skips when no supported DSH is found)
+npm test            # unit + real-DSH integration; skips only when no DSH exists and RUNTIME_GATE_REQUIRE_DSH!=1; unsupported/unusable candidates fail
 npm run pack:check  # real npm pack and tarball/content checks
 npm run verify      # both
 ```
 
-Integration tests use fixtures under `test/fixtures/` (`hello`, `--installed` direct-pack mode, `bad-hook`, `bad-fs-hook`, `bad-file`, `crash`, `incompatible`, `companion`) with an isolated sandbox and a per-test temp parent; they cover tarball L4 discovery, L0 hash/Git expectations, `--allow-version`, `--from`, `--with` and swallowed fs hook detection, assert the fake user `DSH_HOME` is unchanged and each verification temp dir is removed. See `docs/DETAIL.md` for architecture.
+Integration tests use fixtures under `test/fixtures/` (`hello`, `--installed` direct-pack mode, `bad-hook`, `bad-hook-plain`, `bad-hook-late`, `bad-hook-late-800`, `bad-hook-lazy`, `bad-companion`, `bad-fs-hook`, `bad-file`, `crash`, `incompatible`, `companion`) with an isolated sandbox and a per-test temp parent; they cover tarball L4 discovery, L0 hash/Git expectations, `--allow-version`, `--from`, `--with`, bundle/plain/200 ms/800 ms/lazy/companion tail-coverage violations and schema/matrix diagnostics, assert the fake user `DSH_HOME` is unchanged and each verification temp dir is removed. See `docs/DETAIL.md` for architecture.
 
 ### Reusable GitHub Action
 
-Root `action.yml` is a composite action. It installs DSH (default `0.3.0-rc.5`) and pnpm 11, runs the bundled CLI with `--json --out`, uploads the evidence directory and exposes `verdict`, `highest-level`, `receipt-path`, `exit-code`, `files-sha256`, `tarball-sha512` and `receipt-digest`. `advisory: 'true'` keeps the real verdict but does not fail the job for a produced verification fail/inconclusive receipt; packaging/runtime setup errors still fail. See `examples/advisory-review.yml`. After the release tag exists:
+Root `action.yml` is a composite action. It installs DSH (default `0.4.0-rc.1`, Node `24.22.3`) and pnpm 11, runs the bundled CLI with `--json --out`, uploads the evidence directory and exposes `verdict`, `highest-level`, `receipt-path`, `exit-code`, `files-sha256`, `tarball-sha512` and `receipt-digest`. `advisory: 'true'` keeps the real verdict but does not fail the job for a produced verification fail/inconclusive receipt; packaging/runtime setup errors still fail. See `examples/advisory-review.yml`. After the release tag exists:
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: lizhijie429/dsh-plugin-runtime-gate@v0.2.1
+- uses: lizhijie429/dsh-plugin-runtime-gate@v0.3.0
   with:
     plugin-path: .
     full: 'true'
@@ -293,7 +293,7 @@ On npmjs.com open the package → **Settings → Trusted Publisher → GitHub Ac
 | Workflow filename | `publish.yml` |
 | Permissions | at least `npm publish` (npm may also list `npm stage publish` and `npm dist-tag`; the workflow only runs `npm publish`) |
 
-`.github/workflows/publish.yml` matches that configuration: it requests the OIDC token with `permissions: id-token: write`, installs DSH `0.3.0-rc.5` + pnpm 11, runs `npm run verify` on Node 24 + npm 11 (unit tests, real-DSH integration tests and `pack:check`), checks that a `v*` tag equals `package.json` version, and publishes with `npm publish --provenance --access public`. A version already present on npm is skipped instead of re-published.
+`.github/workflows/publish.yml` matches that configuration: it requests the OIDC token with `permissions: id-token: write`, installs DSH `0.4.0-rc.1` + pnpm 11, sets `RUNTIME_GATE_REQUIRE_DSH=1`, and runs `npm run verify` on Node 24.22.3 + npm 11 (unit tests, real-DSH integration tests and `pack:check`). It asserts that tests ran and passed, that zero tests were skipped, and that the real `integration: real DSH verifies a plugin` case appears in the output. It also checks that a `v*` tag equals `package.json` version, and publishes with `npm publish --provenance --access public`. A version already present on npm is skipped instead of re-published.
 
 A newly added Trusted Publisher starts as **Pending validation** on npm. Publish successfully once before the deadline shown on npmjs.com to validate it; otherwise the configuration expires and must be added again. As a token fallback, store a granular token in the `NPM_TOKEN` repository secret and add `NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}` to the `Publish to npm` step. Never commit `.npmrc` or a token.
 
@@ -304,22 +304,23 @@ cd dsh-plugin-runtime-gate
 # 1. Sync version, CHANGELOG and docs; start from a clean working tree
 npm run verify                                     # with a local DSH this also covers L1-L5 integration tests + pack:check
 git add .
-git commit -m "release: v0.2.1"
-git tag v0.2.1                                      # must equal package.json version (without the leading v)
+git commit -m "release: v0.3.0"
+git tag v0.3.0                                      # must equal package.json version (without the leading v)
 git push origin main --tags                         # triggers publish.yml
 ```
 
 - Pushing a `v*` tag triggers `.github/workflows/publish.yml`; the workflow can also be started manually with `workflow_dispatch` (manual runs publish the current `package.json` version without a tag check).
-- Run `npm run verify` on a machine with DSH `^0.3.0-rc.4` before tagging as well: the Ubuntu publish gate installs DSH and runs the real integration tests, while Windows local runs remain the cross-platform verification.
+- Run `npm run verify` on a machine with DSH `^0.3.0-rc.4 || ^0.4.0-rc.1` before tagging as well: the Ubuntu publish gate installs DSH 0.4 and runs the real integration tests, while Windows local runs remain the cross-platform verification.
 - `prepublishOnly` is `npm run verify`, so a local `npm publish` (npm login/OTP required) runs the same tests and packed-file checks first.
 
 ### CI
 
-`.github/workflows/test.yml` runs `npm test` and `npm run pack:check` on Node.js 24 on `ubuntu-latest` and `windows-latest` for pushes, pull requests and manual runs. On Ubuntu it installs each supported DSH version from the matrix (`0.3.0-rc.4` and `0.3.0-rc.5`) plus `pnpm@11` so the real-DSH integration tests actually run for both baselines; the Windows job still runs unit tests and `pack:check` (integration auto-skips without a DSH runtime there). The package has zero runtime npm dependencies and vendors its required copies under `vendor/`. `pack:check` verifies the publish whitelist, required files and BOM-free text, and rejects `.github/`, `test/`, `scripts/`, `docs/`, `tmp/` and other non-release content from the tarball.
+`.github/workflows/test.yml` runs `npm test` and `npm run pack:check` on Node.js `24.22.3` on `ubuntu-latest` and `windows-latest` for pushes, pull requests and manual runs. On Ubuntu it installs each supported DSH version from the matrix (`0.3.0-rc.4`, `0.3.0-rc.5` and `0.4.0-rc.1`) plus `pnpm@11` so the real-DSH integration tests actually run for every baseline; the Ubuntu step sets `RUNTIME_GATE_REQUIRE_DSH=1` and asserts `skipped 0` and the presence of `integration: real DSH verifies a plugin` in the test output. The Windows job runs unit tests and `pack:check` (integration skips without a DSH runtime there, but a found-but-unsupported or unprobeable runtime fails). The package has zero runtime npm dependencies and vendors its required copies under `vendor/`. `pack:check` verifies the publish whitelist, required files and BOM-free text, and rejects `.github/`, `test/`, `scripts/`, `docs/`, `tmp/` and other non-release content from the tarball.
 
 ## Plugin market and community listings
 
 - Unified plugin-market index (format 1): <https://lizhijie429.github.io/dsh-plugins/index.json>. In DSH open **Plugins → Experimental plugins → enable Custom plugin market → Discover → Add index source** and paste the URL to subscribe to all four plugins by lizhijie429.
+- Single-plugin index (format 1): <https://lizhijie429.github.io/dsh-plugin-runtime-gate/index.json>. `npm run market:index` rebuilds it from published npm versions; it refuses to advertise an unpublished `package.json` version unless `MARKET_INDEX_ALLOW_UNPUBLISHED=1` is set for debugging.
 - Versions and install artifacts follow the published npm package `dsh-plugin-runtime-gate`.
 - This project authorizes [DSH Plugin](https://dsh-plugin.org/) to list this repository and display its plugin information.
 
