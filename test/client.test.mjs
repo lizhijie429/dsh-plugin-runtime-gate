@@ -160,40 +160,46 @@ function renderPage({ form, states = new Map(), translate } = {}) {
   return { vnode, bundle, t }
 }
 
-test('client: configForms registrations, icon slot, locales and dependency list follow DSH 0.3', () => {
+test('client: configForms registrations, icon slot, locales and dependency list follow DSH 0.3/0.4', () => {
   const { definition, exports, registered, dictionaries, namespaces, injected, effectLabels, form } = mountClient()
   assert.equal(definition.id, PACKAGE_NAME)
   assert.equal(typeof exports.apply, 'function')
   assert.deepEqual(plain(exports.inject), ['slots', 'locale', 'configForms'])
   assert.deepEqual(plain(namespaces), [[ROW_ID]])
-  assert.deepEqual(injected.sort(), ['plugins.row.config', 'settings.section', 'settings.section.icon'])
+  assert.deepEqual(injected.sort(), ['plugins.bundle.config', 'settings.section', 'settings.section.icon'])
   assert.equal(registered.length, 3)
   assert.equal(registered.some(entry => entry.options.name === 'plugins.item'), false)
   assert.equal(registered.some(entry => entry.options.name === 'settings.plugins.tab'), false)
+  assert.equal(registered.some(entry => entry.options.name === 'plugins.row.config'), false)
+  assert.equal(registered.some(entry => entry.options.name === 'plugins.bundle.settings'), false)
   assert.ok(effectLabels.some(label => label.includes('dictionaries')))
   assert.ok(effectLabels.some(label => label.includes('settings surfaces')))
 
   const section = registered.find(entry => entry.options.name === 'settings.section')
-  const row = registered.find(entry => entry.options.name === 'plugins.row.config')
+  const bundleConfig = registered.find(entry => entry.options.name === 'plugins.bundle.config')
   const icon = registered.find(entry => entry.options.name === 'settings.section.icon')
   assert.equal(section.options.id, ROW_ID)
   assert.equal(section.options.order, 90)
   assert.equal(Object.hasOwn(section.options, 'locale'), false)
   assert.equal(section.options.label(), 'label')
-  assert.equal(row.options.id, ROW_ID)
-  assert.equal(row.options.key, PACKAGE_NAME + '#' + ROW_ID)
-  assert.equal(row.options.locale, NS)
-  assert.equal(row.options.order, 40)
-  assert.equal(row.options.label(), 'title')
+  assert.ok(bundleConfig, 'plugins.bundle.config must be registered')
+  assert.equal(bundleConfig.options.key, PACKAGE_NAME)
+  assert.equal(bundleConfig.options.locale, NS)
+  assert.equal(Object.hasOwn(bundleConfig.options, 'id'), false)
+  assert.equal(Object.hasOwn(bundleConfig.options, 'order'), false)
+  assert.equal(Object.hasOwn(bundleConfig.options, 'label'), false)
   assert.equal(icon.options.id, ROW_ID)
 
   const sectionView = section.component({ id: ROW_ID, close() {} })
   assert.equal(sectionView.type, exports.__settings.SettingsSection)
   assert.equal(sectionView.props.form, form)
-  const rowView = row.component({ view: 'page' })
-  assert.equal(rowView.type, exports.__settings.RowConfigPage)
-  assert.equal(rowView.props.view, 'page')
-  assert.equal(rowView.props.form, form)
+  const bundleView = bundleConfig.component({ view: 'page' })
+  assert.equal(bundleView.type, exports.__settings.BundleConfigPage)
+  assert.equal(bundleView.props.view, 'page')
+  assert.equal(bundleView.props.form, form)
+  const bundlePage = bundleView.type(bundleView.props)
+  assert.equal(bundlePage.type, exports.__settings.RuntimeGatePage)
+  assert.equal(bundlePage.props.showHeader, false)
 
   const iconView = icon.component({ size: 20, active: false })
   assert.equal(iconView.type, 'span')
@@ -219,7 +225,7 @@ test('client: the DSH Settings entry is hidden by default and follows showInSett
   const form = makeFormController({ ...READY_VALUE, showInSettings: false })
   const { registered } = mountClient(form)
   assert.equal(registered.length, 1)
-  assert.equal(registered[0].options.name, 'plugins.row.config')
+  assert.equal(registered[0].options.name, 'plugins.bundle.config')
   assert.equal(registered.some(entry => entry.options.name === 'settings.section'), false)
 
   form.state.value = { ...READY_VALUE, showInSettings: true }
@@ -230,7 +236,7 @@ test('client: the DSH Settings entry is hidden by default and follows showInSett
   form.state.value = { ...READY_VALUE, showInSettings: false }
   form.notify()
   assert.equal(registered.some(entry => entry.options.name === 'settings.section'), false)
-  assert.ok(registered.some(entry => entry.options.name === 'plugins.row.config'))
+  assert.ok(registered.some(entry => entry.options.name === 'plugins.bundle.config'))
 })
 
 test('client: apply without configForms registers dictionaries only and never slots', () => {
@@ -524,30 +530,34 @@ test('client: board renders running cancel, cancelled last run and row actions',
   assert.ok(textOf(staleRow).includes('verified-failed'))
 })
 
-test('client: settings-section/row wrappers, summary view and hidden row header', () => {
+test('client: settings-section shows the hero while the bundle settings page renders without a duplicate header', () => {
   const form = makeFormController(READY_VALUE)
   const loaded = loadClientBundle()
   const s = loaded.exports.__settings
   const section = s.SettingsSection({ t: key => key, form })
   assert.equal(section.type, s.RuntimeGatePage)
   assert.equal(section.props.showHeader, true)
-  const rowPage = s.RowConfigPage({ t: key => key, form, view: 'page' })
-  assert.equal(rowPage.type, s.RuntimeGatePage)
-  assert.equal(rowPage.props.showHeader, false)
-  const rowSummary = s.RowConfigPage({ t: key => key, form, view: 'summary' })
-  assert.equal(rowSummary.type, s.RuntimeGatePage)
-  assert.equal(rowSummary.props.view, 'summary')
-  assert.equal(s.RowConfigPage({ t: key => key, form, view: 'unexpected' }), null)
-
-  const summaryBundle = loadClientBundle()
-  const summary = summaryBundle.exports.__settings.RuntimeGatePage({ view: 'summary', t: key => summaryBundle.exports.__settings.zh[key] ?? key, form })
-  assert.equal(summary, summaryBundle.exports.__settings.zh.summary)
+  const bundlePage = s.BundleConfigPage({ t: key => key, form, view: 'page' })
+  assert.equal(bundlePage.type, s.RuntimeGatePage)
+  assert.equal(bundlePage.props.showHeader, false)
+  assert.equal(bundlePage.props.view, 'page')
+  assert.equal(s.RowConfigPage, undefined, 'the row config page must be gone')
 
   const bundle = loadClientBundle()
   const t = key => bundle.exports.__settings.zh[key] ?? key
-  const noHeader = bundle.exports.__settings.RuntimeGatePage({ t, form, showHeader: false, view: 'page' })
+  const zh = bundle.exports.__settings.zh
+  const noHeader = bundle.exports.__settings.RuntimeGatePage({ t, form, showHeader: false, view: 'summary' })
   assert.equal(byTag(noHeader, 'header').length, 0)
+  assert.equal(byTag(noHeader, 'h2').length, 0)
   assert.equal(byId(noHeader, 'runtime-gate-enabled').length, 1)
+  assert.equal(byClass(noHeader, 'rg-footer-card').length, 1)
+  assert.ok(textOf(noHeader).includes(zh.configTitle))
+  assert.equal(textOf(noHeader) === zh.summary, false, 'no row summary view is rendered')
+
+  const hero = bundle.exports.__settings.RuntimeGatePage({ t, form, showHeader: true })
+  assert.equal(byTag(hero, 'header').length, 1)
+  assert.equal(byTag(hero, 'h2').length, 1)
+  assert.equal(byClass(hero, 'rg-title').length, 1)
 })
 
 test('client: icon, hash/evidence helpers, error messages and tooltip viewport clamping', () => {
@@ -593,4 +603,3 @@ test('client: icon, hash/evidence helpers, error messages and tooltip viewport c
   assert.ok(narrow.left >= 8 && narrow.left + Math.min(600, 144) <= 160 - 8)
   assert.ok(narrow.top >= 8)
 })
-

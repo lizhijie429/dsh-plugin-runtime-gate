@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 — 2026-12-27
+
+- **Bundle Settings tab entry**: the settings page now registers `plugins.bundle.config` keyed by package name `dsh-plugin-runtime-gate` instead of `plugins.row.config` (key `dsh-plugin-runtime-gate#runtime-gate`), so it renders directly in the installed bundle's **Settings** tab on the Plugins page. The page reuses `RuntimeGatePage` with `showHeader: false` (no duplicate hero), keeps `ctx.configForms.whileServed(['runtime-gate'], ...)` and the captured `form` (the keyed owner does not pass `form`), and drops the row-only `RowConfigPage`/`view: 'summary'` logic. The optional `settings.section` (order 90) and `settings.section.icon` entries controlled by `showInSettings` are unchanged; no `plugins.bundle.settings` or `plugins.item` entries are registered.
+- **Plain-language copy**: the plugin description, settings introduction, section hints, disclaimer and verification note now use shorter, more understandable wording.
+- **Docs**: README/README.en, DETAIL, CHANGELOG, locale metadata, `cordis.patch.yml` comments and the GitHub Pages landing page describe the bundle Settings tab entry; the package version moves to `0.4.0`.
+- **Verification**: 126 tests pass (107 unit + 19 real-DSH integration against Desktop `0.4.0-rc.1`, 0 skipped); `pack:check` passes for 46 packed files.
+
 ## 0.3.1 — 2026-12-27
 
 - **Deterministic delayed-hook regression fixture**: the Ubuntu CI exposed a race in `bad-hook-late-800`: a fast headless run could finish before the apply-time 800 ms timer registered its listener, so the fixture incorrectly passed. The fixture now starts its 800 ms `tools/pre-execute` registration timer from the first `agent/pre-step` dispatch and holds that step open for 1 s, ensuring the swallowing listener is appended after the probe tail sentinel and before the first tool call. This does not change production probe or assertion logic.

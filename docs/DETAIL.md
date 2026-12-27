@@ -1,6 +1,6 @@
 # dsh-plugin-runtime-gate — 实现细节
 
-本文描述 `0.3.1` 的架构、验证管线、隔离边界与测试策略。面向使用者的说明见根目录 `README.md` / `README.en.md`。
+本文描述 `0.4.0` 的架构、验证管线、隔离边界与测试策略。面向使用者的说明见根目录 `README.md` / `README.en.md`。
 
 ## 1. 总览
 
@@ -9,7 +9,7 @@
 1. **CLI**（`bin/dsh-plugin-runtime-gate.mjs` → `lib/cli.mjs`）：独立 Node 程序，负责打包、临时 profile 安装、Mock LLM、断言、收据/矩阵/注册表。
 2. **DSH Host 插件**（`index.mjs`，bundle row `runtime-gate`）：挂载设置页 API 与只读工具，把显式验证请求转成后台 CLI 子进程；不直接导入 DSH 官方内部包，不修改用户 profile。
 
-客户端（`lib/client.js`）是 DSH Web 模块加载器格式的浏览器脚本：配置读写通过 DSH 共享的 `ctx.configForms`，状态板与显式验证/取消通过受保护的 `/runtime-gate/api` 与 Host 通信。插件设置页始终通过 `plugins.row.config` 从插件行打开；DSH 设置弹窗入口（`settings.section` 与导航图标）由配置项 `showInSettings` 控制，默认关闭，开启后即时注册、关闭后即时移除。
+客户端（`lib/client.js`）是 DSH Web 模块加载器格式的浏览器脚本：配置读写通过 DSH 共享的 `ctx.configForms`，状态板与显式验证/取消通过受保护的 `/runtime-gate/api` 与 Host 通信。插件设置页始终通过 `plugins.bundle.config`（以包名 `dsh-plugin-runtime-gate` 为 key）渲染在插件包详情的「设置」页签；DSH 设置弹窗入口（`settings.section` 与导航图标）由配置项 `showInSettings` 控制，默认关闭，开启后即时注册、关闭后即时移除。
 
 ## 2. 模块表
 
@@ -139,7 +139,7 @@
 `lib/client.js` 调用 `window.__ModuleLoader__.load({ id: 'dsh-plugin-runtime-gate', factory(require) { ... } })`，`require('react')` 与 `require('@deepseek-ai/dsh-client-ui-primitives/client')`（`Menu`、`IconChevronDownOutlineRegular`），用 `React.createElement` 构建界面。`inject = ['slots', 'locale', 'configForms']`；`apply(ctx)`：
 
 - `ctx.locale.register('settings.runtime-gate', { zh, en })`；
-- 在 `ctx.configForms.whileServed(['runtime-gate'], ...)` 内取 `ctx.configForms.get('runtime-gate')`，始终注册 `plugins.row.config`（key `dsh-plugin-runtime-gate#runtime-gate`，locale NS，order 40）；订阅配置快照，仅当 `showInSettings === true`（默认 `false`）时通过 `ctx.slots.inject` 注册 `settings.section`（id `runtime-gate`，order 90，label `t('label')`）与 `settings.section.icon`（同 id，16px 单色 outline），配置变化时自动增删；缺少 `configForms` 时只注册字典；
+- 在 `ctx.configForms.whileServed(['runtime-gate'], ...)` 内取 `ctx.configForms.get('runtime-gate')`，始终注册 `plugins.bundle.config`（key `dsh-plugin-runtime-gate`，locale NS）；该 keyed slot 不向组件传 `form`，因此把取到的 `form` 传给页面，并以 `showHeader: false` 渲染（插件包详情页已画标题）；订阅配置快照，仅当 `showInSettings === true`（默认 `false`）时通过 `ctx.slots.inject` 注册 `settings.section`（id `runtime-gate`，order 90，label `t('label')`）与 `settings.section.icon`（同 id，16px 单色 outline），配置变化时自动增删；缺少 `configForms` 时只注册字典；
 - 配置状态：订阅 `form.getSnapshot()` 的 `status/value/writable/revision`；`edit` 草稿通过 `adoptDraft` 在快照刷新时保留未保存修改；保存只提交变化字段的 `{op:'set', path:[key], value}`，恢复默认提交 6 个 `{op:'unset', path:[key]}`，均带 snapshot revision；`mutate` 返回 false 视为冲突并保留草稿；
 - 状态板状态：`board`、`boardError`、`boardBusy`、`actionBusy`、`toast`；`running` 存在时每 1.5 秒静默轮询；`verify`/`cancel`/复制命令；API 不可用只降级状态区，不影响配置表单；
 - 页面视觉：1080px 最大宽度、hero + 即时生效 badge、token-only 卡片/表格/按钮、fixed 视口夹取提示气泡、右下角 overlay toast；
@@ -180,4 +180,4 @@
 - **host services 只组合真实官方提供者**：`--host-services web` 不注入假 stub，也不等同完整 desktop profile；`credentials` 仅在临时 `DSH_HOME` 内启用，未覆盖的服务仍如实报告为 `env-service-missing`。
 - **纯客户端插件不判 pass**：headless 无法覆盖 UI；宁可 inconclusive 也不虚报通过。
 - **`--full` 无场景时最高 L5**：L4 为可选的作者声明层；未配置场景时 `L4.scenarios` 为 skip，L5 仍可在 L3 通过后达成，矩阵以 `pass@L5` 呈现并在 checks 中明确 L4 被跳过。
-- **Host 设置页的真实桌面交互**：客户端已按同仓插件现行规范迁移到 `ctx.configForms` + `plugins.row.config` + `settings.section.icon`，客户端注册、草稿/ops/冲突、Menu 与页面状态由单元测试覆盖；在 Electron-as-Node 下已实测从控制器的 `startVerify` → CLI（`--installed` + asar `installAnchor` 解析桌面运行时）→ 临时 profile 中 L4 通过、收据写入 `reports/`/注册表，但真实 DSH Desktop Web GUI 的浏览器点击级端到端测试仍需在安装发布前人工或后续自动化补做。
+- **Host 设置页的真实桌面交互**：客户端已按同仓插件现行规范迁移到 `ctx.configForms` + `plugins.bundle.config` + `settings.section.icon`，客户端注册、草稿/ops/冲突、Menu 与页面状态由单元测试覆盖；在 Electron-as-Node 下已实测从控制器的 `startVerify` → CLI（`--installed` + asar `installAnchor` 解析桌面运行时）→ 临时 profile 中 L4 通过、收据写入 `reports/`/注册表，但真实 DSH Desktop Web GUI 的浏览器点击级端到端测试仍需在安装发布前人工或后续自动化补做。

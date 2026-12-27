@@ -1,7 +1,8 @@
 # Bundle layer for dsh-plugin-runtime-gate.
 #
-# Inserts one Host row. The row id is also the settings namespace, the
-# settings.section id and the plugin-manager row key, so do not rename it.
+# Inserts one Host row. The row id is also the settings namespace and the
+# settings.section id, so do not rename it. The bundle settings page is keyed
+# by the package name instead of the row id.
 - insert:
     - id: runtime-gate
       name: 'dsh-plugin-runtime-gate'
@@ -9,7 +10,8 @@
         # Master switch for the settings API, status board and opt-in auto verification.
         enabled: true
         # Show this plugin in the DSH Settings dialog navigation. Off by default;
-        # the plugin page stays reachable from the Plugins page row.
+        # the bundle settings page stays reachable from the Settings tab of the
+        # installed bundle on the Plugins page.
         showInSettings: false
         # A receipt older than this is shown as aged (evidence still readable).
         maxAgeDays: 7

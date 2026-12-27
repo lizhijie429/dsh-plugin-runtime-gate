@@ -17,7 +17,7 @@ Runtime verification gate and compatibility matrix for DSH plugins. It installs 
 - Records `subject.sourceGit {commit, dirty}` for directory inputs; `--expect-tarball-sha512`, `--expect-files-sha256` and `--expect-git-head` fail at L0 before any install when the artifact identity differs from the reviewed one. The `L0.expectations` evidence records `expected`, `actual`, `mismatches` and `matched` so a passing receipt binds the reviewed identity it was checked against.
 - `--full` adds L5: `dsh plugin remove` must leave the profile bootable and the target loader entry absent.
 - Writes `receipt.json` / `summary.md` per run and `matrix.json` / `matrix.md` across runtimes; optionally updates `$DSH_HOME/runtime-gate/registry.json`.
-- The DSH settings section **Runtime Gate** (`运行时门禁`) shows installed third-party plugins, status/staleness, latest evidence and explicit re-verify / copy-command actions.
+- The bundle **Settings** tab and, when enabled, the DSH settings section **Runtime Gate** (`运行时门禁`) show installed third-party plugins, status/staleness, latest evidence and explicit re-verify / copy-command actions.
 - Root `action.yml` is a reusable composite GitHub Action that installs DSH/pnpm, runs verification, uploads evidence and exposes verdict/level/receipt plus `files-sha256` / `tarball-sha512` / `receipt-digest` outputs; this repository's Ubuntu CI runs the real-DSH integration suite against `0.3.0-rc.4`, `0.3.0-rc.5` and `0.4.0-rc.1`, and the publish gate runs it against `0.4.0-rc.1`.
 - Advisory-first operation: CLI `--advisory` and Action `advisory: 'true'` keep the real `verdict` in the receipt but exit 0 for a produced verification `fail`/`inconclusive` result; packaging, usage and runtime setup errors still exit 2. Action example: [`examples/advisory-review.yml`](examples/advisory-review.yml).
 
@@ -197,14 +197,14 @@ UI/status classification: `verified-scenarios`, `verified-loop`, `boot-only`, `s
 
 ## Settings entry
 
-- **Plugin page (always available)**: open **Plugins** → the installed bundle → click **Runtime Gate ›** under its components. The row always registers `plugins.row.config`.
-- **DSH Settings dialog entry** (`showInSettings`, default `false`): tick **Show entry in DSH Settings dialog** on the plugin page and save to add **Runtime Gate** to the Settings dialog navigation; clear it and save to remove the entry. The change applies immediately.
+- **Bundle settings (always available)**: open **Plugins** → the installed bundle → **Settings** tab. The bundle always registers `plugins.bundle.config` keyed by package name `dsh-plugin-runtime-gate`.
+- **DSH Settings dialog entry** (`showInSettings`, default `false`): tick **Show entry in DSH Settings dialog** on the bundle settings page and save to add **Runtime Gate** to the Settings dialog navigation; clear it and save to remove the entry. The change applies immediately.
 
 ## DSH Host settings page
 
-The bundle inserts row `runtime-gate` (`dsh-plugin-runtime-gate`). The plugin page is always available from `plugins.row.config`; the DSH Settings dialog entry is opt-in:
+The bundle inserts row `runtime-gate` (`dsh-plugin-runtime-gate`). The settings page is always available from the bundle detail's **Settings** tab; the DSH Settings dialog entry is opt-in:
 
-- **Plugins → this plugin row → Configure**: `plugins.row.config` (key `dsh-plugin-runtime-gate#runtime-gate`, locale namespace `settings.runtime-gate`).
+- **Plugins → this bundle → Settings**: `plugins.bundle.config` (key `dsh-plugin-runtime-gate`, locale namespace `settings.runtime-gate`).
 - **Settings → Runtime Gate**: `settings.section` (id `runtime-gate`, order 90) and its monochrome 16px outline `settings.section.icon` (same id, `currentColor`), registered only while `showInSettings` is `true` (default `false`). The browser client follows the served namespace through `ctx.configForms.whileServed(['runtime-gate'], ...)`.
 
 `dsh.client.inject` declares locale, ui-primitives, ui-settings and ui-plugin-manager; the client `inject` is `['slots', 'locale', 'configForms']`. Select controls use the shared DSH `Menu` + `IconChevronDownOutlineRegular` primitives, and all colours/radii come from `--dsw-alias-*` / `--dsw-radius-*` tokens.
@@ -270,7 +270,7 @@ Root `action.yml` is a composite action. It installs DSH (default `0.4.0-rc.1`, 
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: lizhijie429/dsh-plugin-runtime-gate@v0.3.1
+- uses: lizhijie429/dsh-plugin-runtime-gate@v0.4.0
   with:
     plugin-path: .
     full: 'true'
@@ -304,8 +304,8 @@ cd dsh-plugin-runtime-gate
 # 1. Sync version, CHANGELOG and docs; start from a clean working tree
 npm run verify                                     # with a local DSH this also covers L1-L5 integration tests + pack:check
 git add .
-git commit -m "release: v0.3.1"
-git tag v0.3.1                                      # must equal package.json version (without the leading v)
+git commit -m "release: v0.4.0"
+git tag v0.4.0                                      # must equal package.json version (without the leading v)
 git push origin main --tags                         # triggers publish.yml
 ```
 

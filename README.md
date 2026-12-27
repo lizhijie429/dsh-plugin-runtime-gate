@@ -26,7 +26,7 @@
 - **升级与伴生组合**：`--from <old>` 先装旧版再升级，检查版本替换与 bundle 行是否被丢弃；`--with <path>`（可重复）在同一临时 profile 装入伴生插件并检查其激活，另审计 `cordis.patch.yml` 的重复 insert id 与跨插件覆盖。
 - **作者场景**：通过 `dsh-plugin-runtime-gate.config.json` 声明模型脚本、工具调用、系统提示、工作区与最终文本断言；纯文本、工具与内置写/改场景按实际可达 Hook 分级要求。
 - **可审计证据**：生成哈希绑定的 `receipt.json` / `summary.md` 与多运行时 `matrix.json` / `matrix.md`；支持 `--expect-tarball-sha512` / `--expect-files-sha256` / `--expect-git-head` 在安装前拦截非审核产物，并把 `expected` / `actual` / `matched` 写入 `L0.expectations` 证据；`--expect-git-head` 还要求目录输入工作树干净，目录输入的 Git commit/dirty 状态会写入收据。
-- **CI 与设置页**：根目录提供可复用 composite GitHub Action；在插件设置页查看已安装第三方插件的状态、证据过期原因，并手动重新验证或取消任务。设置页可从「插件」页的插件行打开；`showInSettings` 默认关闭，开启后也会出现在 DSH「设置 → 运行时门禁」。
+- **CI 与设置页**：根目录提供可复用 composite GitHub Action；在插件设置页查看已安装第三方插件的状态、证据过期原因，并手动重新验证或取消任务。设置页始终可从「插件」页的插件包详情「设置」页签打开；`showInSettings` 默认关闭，开启后也会出现在 DSH「设置 → 运行时门禁」。
 - **审阅对接**：`--advisory` 与 Action `advisory: 'true'` 在保留真实 verdict 的同时，不让正常验证产生的 fail/inconclusive 阻断 CI；打包失败等 setup 错误仍会失败。Action 额外输出 `files-sha256`、`tarball-sha512`、`receipt-digest`。完整消费语义见 [Receipt Consumer Contract](https://github.com/lizhijie429/dsh-plugin-runtime-gate/blob/main/docs/RECEIPT-CONSUMER-CONTRACT.md)。
 
 ## 收据消费契约
@@ -61,7 +61,7 @@ dsh plugin --profile web add dsh-plugin-runtime-gate
 # 等价的简洁形式：dsh plugin add dsh-plugin-runtime-gate
 ```
 
-仅使用 CLI：`npx dsh-plugin-runtime-gate --help`。安装为 DSH 插件后，在 **插件** 页点击组件行 **运行时门禁 ›** 打开设置页；DSH 设置弹窗入口默认关闭（`showInSettings: false`），可在设置页勾选开启。
+仅使用 CLI：`npx dsh-plugin-runtime-gate --help`。安装为 DSH 插件后，在 **插件** 页打开已安装插件包的「设置」页签即可进入设置页；DSH 设置弹窗入口默认关闭（`showInSettings: false`），可在设置页勾选开启。
 
 ## 使用
 
@@ -150,18 +150,18 @@ npx dsh-plugin-runtime-gate verify ./my-plugin.tgz --expect-tarball-sha512 sha51
 
 ## 设置入口
 
-插件设置页始终可以从 **插件** 页打开：进入已安装的插件包，在「包含的组件」中点击 **运行时门禁 ›**。
+插件设置页始终可以从 **插件** 页打开：进入已安装的插件包，打开「设置」页签即可看到 Runtime Gate 的配置与状态板。
 
 **DSH 设置弹窗入口**（`showInSettings`，默认 `false`）：在插件设置页勾选「在 DSH 设置弹窗中显示入口」并保存后，**设置** 弹窗左侧导航会显示「运行时门禁」；取消勾选并保存即可移除。修改保存后即时生效。
 
 ## 基本配置
 
-插件设置页（**插件** 页组件行「运行时门禁 ›」；开启 `showInSettings` 后也可从 **设置 → 运行时门禁** 打开）可修改：
+插件设置页（**插件** 页 → 已安装插件包 → **设置** 页签；开启 `showInSettings` 后也可从 **设置 → 运行时门禁** 打开）可修改：
 
 | 字段 | 默认值 | 说明 |
 |---|---|---|
 | `enabled` | `true` | 总开关；关闭后设置接口拒绝触发验证 |
-| `showInSettings` | `false` | 是否在 DSH 设置弹窗左侧导航显示入口；默认关闭，开启后仍保留插件页入口 |
+| `showInSettings` | `false` | 是否在 DSH 设置弹窗左侧导航显示入口；默认关闭，开启后仍保留插件包详情的「设置」页签入口 |
 | `maxAgeDays` | `7` | 收据超过该天数显示为证据过旧 |
 | `autoVerify` | `off` | `on-stale` 仅自动重验已有收据且已过期的插件 |
 | `runtimePath` | `''` | 显式 DSH 运行时路径；留空自动探测 |
@@ -184,7 +184,7 @@ npx dsh-plugin-runtime-gate verify ./my-plugin.tgz --expect-tarball-sha512 sha51
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: lizhijie429/dsh-plugin-runtime-gate@v0.3.1
+- uses: lizhijie429/dsh-plugin-runtime-gate@v0.4.0
   with:
     plugin-path: .
     full: 'true'
