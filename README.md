@@ -184,7 +184,7 @@ npx dsh-plugin-runtime-gate verify ./my-plugin.tgz --expect-tarball-sha512 sha51
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: lizhijie429/dsh-plugin-runtime-gate@v0.3.0
+- uses: lizhijie429/dsh-plugin-runtime-gate@v0.3.1
   with:
     plugin-path: .
     full: 'true'

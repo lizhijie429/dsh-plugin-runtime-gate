@@ -1,6 +1,6 @@
 # dsh-plugin-runtime-gate — 实现细节
 
-本文描述 `0.3.0` 的架构、验证管线、隔离边界与测试策略。面向使用者的说明见根目录 `README.md` / `README.en.md`。
+本文描述 `0.3.1` 的架构、验证管线、隔离边界与测试策略。面向使用者的说明见根目录 `README.md` / `README.en.md`。
 
 ## 1. 总览
 
@@ -152,7 +152,7 @@
   - `hello` 正例复制到含中文与空格的临时路径，经 CLI 执行 `verify --full --json --out --register`，断言 L5、L4 场景、注册表、矩阵合并、用户 `DSH_HOME` 快照不变、临时目录清理；fixture 在 `apply` 中检测父进程 `FAKE_PARENT_SECRET` 是否泄漏。
   - `--installed` 模式对已安装形态目录直接打包并验证 L4，覆盖 Host 设置页触发的实际打包路径（不依赖 npm）。
   - `bad-hook`：bundle 目标吞掉 `tools/pre-execute` 的 `next()` → `hook-chain-broken`，最高 L2。
-  - `bad-hook-plain`、`bad-hook-late`、`bad-hook-late-800`、`bad-hook-lazy`、`bad-companion`：普通目标同步吞链、200 ms 延迟注册（在 500 ms settle window 内、tail 之前注册）、800 ms 延迟注册（tail 之后）、`session/created` 回调中惰性注册、`--with` 伴生吞链都必须失败。`bad-hook-late` 断言入口计数大于尾部计数；`bad-hook-late-800` 与 `bad-hook-lazy` 断言 `L3.hook-chain` 为 fail 且 `observations.hookChainViolations` 含 `tools/pre-execute`（tail 之后出现监听器），证明检测不依赖 500 ms 时间窗。`bad-companion` 仅由 `hook-chain-broken` 判定（不额外断言计数）。
+  - `bad-hook-plain`、`bad-hook-late`、`bad-hook-late-800`、`bad-hook-lazy`、`bad-companion`：普通目标同步吞链、200 ms 延迟注册（在 500 ms settle window 内、tail 之前注册）、800 ms 延迟注册（在首次 `agent/pre-step` 内启动 800 ms 定时器并将该步保持 1 秒，确保 tail 之后、首次工具调用之前注册）、`session/created` 回调中惰性注册、`--with` 伴生吞链都必须失败。`bad-hook-late` 断言入口计数大于尾部计数；`bad-hook-late-800` 与 `bad-hook-lazy` 断言 `L3.hook-chain` 为 fail 且 `observations.hookChainViolations` 含 `tools/pre-execute`（tail 之后出现监听器），证明检测不依赖 500 ms 时间窗或 headless loop 运行速度。`bad-companion` 仅由 `hook-chain-broken` 判定（不额外断言计数）。
   - `bad-fs-hook`：监听器吞掉 `fs/edit-intent` 的 `next()` → `L3.fs-chain` 为 `fs-hook-chain-broken` 且 `L3.hook-chain` 失败，证明扩展后的非核心 7 Hook 覆盖有效。
   - tarball L4：把 `hello` 打成 tarball 后只传 `.tgz`，断言自动读取包内配置并达到 L4；同时正向验证 `--expect-tarball-sha512` / `--expect-files-sha256`，并断言 `L0.expectations.evidence` 的 `expected` / `actual` / `matched`。
   - L0 身份失败：错误 tarball 哈希与错误 Git head 均在安装前失败并跳过 L1；失败收据同样记录 `expected` 与 `matched=false`。

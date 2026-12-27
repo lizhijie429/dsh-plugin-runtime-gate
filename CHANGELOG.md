@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1 — 2026-12-27
+
+- **Deterministic delayed-hook regression fixture**: the Ubuntu CI exposed a race in `bad-hook-late-800`: a fast headless run could finish before the apply-time 800 ms timer registered its listener, so the fixture incorrectly passed. The fixture now starts its 800 ms `tools/pre-execute` registration timer from the first `agent/pre-step` dispatch and holds that step open for 1 s, ensuring the swallowing listener is appended after the probe tail sentinel and before the first tool call. This does not change production probe or assertion logic.
+- **Verification**: 126 tests pass (107 unit + 19 real-DSH integration against Desktop `0.4.0-rc.1`, 0 skipped); `pack:check` passes for 46 packed files.
+
 ## 0.3.0 — 2026-12-27
 
 - **DSH 0.4.0-rc.1 support**: `engines.dsh` now declares `^0.3.0-rc.4 || ^0.4.0-rc.1` and `engines.node` matches DSH 0.4's `^24.22.3 || >=26.13.1`. `lib/runtime.mjs` evaluates the same semver range instead of hard-coding a minor line, accepts ASAR child paths that plain Node cannot stat, and resolves the sibling Desktop executable. It separates no-candidate (`runtime-unavailable`) from a found-but-unusable runtime (`runtime-probe-failed`); the real-DSH suite now fails for both `runtime-unsupported` and `runtime-probe-failed` instead of silently skipping. Both the Ubuntu CI step and the publish gate set `RUNTIME_GATE_REQUIRE_DSH=1` and assert non-zero tests/passes, zero skipped tests and the presence of the real-DSH integration case. Fixtures and the CI matrix cover 0.3.0-rc.4, 0.3.0-rc.5 and 0.4.0-rc.1; the publish gate, Action defaults and docs move to 0.4.0-rc.1.

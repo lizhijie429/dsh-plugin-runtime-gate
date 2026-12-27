@@ -213,7 +213,7 @@ test('integration: a hook registered inside the 500 ms settle window and before 
   }
 })
 
-test('integration: an 800 ms delayed swallowing listener is caught by deterministic tail tracking', { timeout: 180000 }, async t => {
+test('integration: an 800 ms delayed swallowing listener registered during agent/pre-step is caught by deterministic tail tracking', { timeout: 180000 }, async t => {
   if (skipOrFail(t)) return
   const sandbox = makeSandbox()
   try {
